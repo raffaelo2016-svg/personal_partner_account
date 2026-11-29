@@ -86,6 +86,9 @@ async def _run(args: argparse.Namespace) -> int:
         )
         await access.disable_shared_admin(session, shared, actor_label="migration-cli")
         await session.commit()
+        # Журнал пишется фоновой задачей (fire-and-forget). Даём ей завершиться,
+        # иначе asyncio.run закроет цикл раньше и запись в audit_logs потеряется.
+        await asyncio.sleep(0.5)
 
         print()
         for invite, token in created:
