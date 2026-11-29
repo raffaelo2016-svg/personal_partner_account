@@ -1,7 +1,8 @@
-import { Search, Filter, Users, FileText, Plus, X, Calendar, Loader2 } from 'lucide-react';
+import { Search, Filter, Users, FileText, Plus, X, Calendar, Loader2, Download } from 'lucide-react';
 import { useState, useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useInfiniteAdminClients } from '../hooks/useClients';
+import { exportAdminClients } from '../api/clients';
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
 import CustomSelect from '../components/ui/CustomSelect';
 import { formatDateShort } from '@/app/utils/formatDate';
@@ -16,6 +17,7 @@ export default function AdminClients() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [showFilters, setShowFilters] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   const filters = {
     search: searchQuery || undefined,
@@ -27,6 +29,25 @@ export default function AdminClients() {
 
   const loadMore = useCallback(() => { if (hasNextPage) fetchNextPage(); }, [hasNextPage, fetchNextPage]);
   const sentinelRef = useIntersectionObserver(loadMore, !!hasNextPage && !isFetchingNextPage);
+
+  const handleExport = async () => {
+    setIsExporting(true);
+    try {
+      const blob = await exportAdminClients({
+        search: searchQuery || undefined,
+        status: filterStatus !== 'all' ? filterStatus : undefined,
+        partner_id: partnerIdParam,
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `clients_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const clients = useMemo(() => pages?.pages.flatMap((p) => p.items) ?? [], [pages]);
   const total = pages?.pages[0]?.total ?? 0;
@@ -68,7 +89,7 @@ export default function AdminClients() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold text-gray-900">Клиенты</h1>
           <p className="text-gray-600 mt-2">
@@ -85,6 +106,15 @@ export default function AdminClients() {
             }
           </p>
         </div>
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={isExporting}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-60"
+        >
+          {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+          {isExporting ? 'Готовим файл…' : 'Выгрузить в Excel'}
+        </button>
       </div>
 
       {/* Поиск и фильтры */}

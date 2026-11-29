@@ -171,6 +171,22 @@ export async function fetchClientStats(): Promise<ClientStats> {
   return res.data;
 }
 
+export async function exportAdminClients(
+  filters: Omit<ClientFilters, 'page' | 'page_size'> = {},
+): Promise<Blob> {
+  const res = await apiClient.get('/admin/clients/export', {
+    params: {
+      search: filters.search,
+      type: filters.type,
+      status: filters.status,
+      partner_id: filters.partner_id,
+      category: filters.category,
+    },
+    responseType: 'blob',
+  });
+  return res.data as Blob;
+}
+
 export async function fetchAdminClients(filters: ClientFilters = {}): Promise<PaginatedClients> {
   const params = new URLSearchParams();
   if (filters.search) params.set('search', filters.search);

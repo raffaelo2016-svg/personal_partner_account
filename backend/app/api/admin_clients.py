@@ -1,4 +1,5 @@
 import hashlib
+from datetime import UTC, datetime
 from io import BytesIO
 from typing import Literal
 from urllib.parse import quote
@@ -24,6 +25,7 @@ from app.services.document_generation_service import DOCUMENT_FILENAMES, DOCX_MI
 from app.services.finance_service import list_court_fees
 from app.services.notification_service import create_notification
 from app.services.s3_service import delete_file_async, upload_file_async
+from app.services.xlsx_export import Sheet, build_xlsx
 
 router = APIRouter(prefix="/admin/clients", tags=["admin-clients"])
 
@@ -32,6 +34,26 @@ GENERATED_DOCUMENT_TYPES = {
     "creditors": "generated_creditors",
     "inventory": "generated_inventory",
 }
+
+EXPORT_ROW_LIMIT = 50_000
+
+STATUS_LABELS_RU = {
+    "documents_collection": "Сбор документов",
+    "documents_formation": "Формирование документов",
+    "sent_to_court": "Отправка в суд",
+    "documents_decision": "Документы приняты / не приняты",
+    "waiting_hearing": "Ожидание заседания",
+    "restructuring": "Реструктуризация",
+    "auction": "Торги",
+    "realization": "Реализация",
+    "completed": "Завершено",
+}
+
+TYPE_LABELS_RU = {"before_court": "До суда", "in_court": "В суде"}
+
+
+def _fmt_date(value) -> str:
+    return value.strftime("%d.%m.%Y") if value else ""
 
 
 @router.get("", response_model=PaginatedResponse[ClientRead])
@@ -60,6 +82,133 @@ async def list_all_clients(
         page=pagination.page,
         pages=pages,
         page_size=pagination.page_size,
+    )
+
+
+@router.get("/export")
+async def export_all_clients(  # noqa: PLR0913
+    search: str | None = Query(None, max_length=100),  # noqa: B008
+    type: str | None = Query(None),  # noqa: B008
+    status: str | None = Query(None),  # noqa: B008
+    partner_id: str | None = Query(None),  # noqa: B008
+    category: str | None = Query(None),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user=Depends(require_role("admin")),  # noqa: B008
+):
+    """Выгрузка клиентов в XLSX с учётом текущих фильтров списка."""
+    items, total = await list_clients(
+        db,
+        partner_id=partner_id,
+        search=search,
+        client_type=type,
+        status=status,
+        category=category,
+        offset=0,
+        limit=EXPORT_ROW_LIMIT,
+    )
+
+    client_rows = [
+        [
+            index,
+            c.full_name,
+            c.phone or "",
+            c.email or "",
+            TYPE_LABELS_RU.get(c.type, c.type),
+            STATUS_LABELS_RU.get(c.status, c.status),
+            c.partner_name or "",
+            c.region or "",
+            c.arbitrage_court or "",
+            c.case_number or "",
+            _fmt_date(c.court_procedure_date),
+            c.inn or "",
+            c.snils or "",
+            _fmt_date(c.date_of_birth),
+            c.registration_address or "",
+            _fmt_date(c.created_at),
+            _fmt_date(c.updated_at),
+            c.bitrix_contact_id or "",
+            c.bitrix_deal_id or "",
+        ]
+        for index, c in enumerate(items, start=1)
+    ]
+
+    status_counts: dict[str, int] = {}
+    for c in items:
+        status_counts[c.status] = status_counts.get(c.status, 0) + 1
+
+    summary_rows: list[list[object]] = [
+        ["Всего клиентов в выгрузке", len(items)],
+        ["Всего по фильтру (до ограничения строк)", total],
+    ]
+    for key in STATUS_LABELS_RU:
+        if status_counts.get(key):
+            summary_rows.append([STATUS_LABELS_RU[key], status_counts[key]])
+    summary_rows.append([])
+    summary_rows.append(["Ограничение выгрузки, строк", EXPORT_ROW_LIMIT])
+    if search:
+        summary_rows.append(["Фильтр: поиск", search])
+    if partner_id:
+        summary_rows.append(["Фильтр: партнёр", partner_id])
+    if status:
+        summary_rows.append(["Фильтр: статус", STATUS_LABELS_RU.get(status, status)])
+
+    content = build_xlsx(
+        [
+            Sheet(
+                name="Клиенты",
+                columns=[
+                    ("№", 6),
+                    ("ФИО", 34),
+                    ("Телефон", 16),
+                    ("Email", 24),
+                    ("Тип", 12),
+                    ("Статус", 30),
+                    ("Партнёр", 28),
+                    ("Регион", 26),
+                    ("Суд", 30),
+                    ("Номер дела", 20),
+                    ("Дата процедуры", 15),
+                    ("ИНН", 14),
+                    ("СНИЛС", 16),
+                    ("Дата рождения", 14),
+                    ("Адрес регистрации", 40),
+                    ("Создан", 12),
+                    ("Обновлён", 12),
+                    ("Bitrix контакт", 16),
+                    ("Bitrix сделка", 16),
+                ],
+                rows=client_rows,
+            ),
+            Sheet(
+                name="Сводка",
+                columns=[("Показатель", 46), ("Значение", 22)],
+                rows=summary_rows,
+            ),
+        ]
+    )
+
+    audit_log(
+        action="export_clients",
+        user_id=str(current_user.id),
+        target_type="client",
+        details={
+            "rows": len(items),
+            "total": total,
+            "filters": {
+                "search": bool(search),
+                "status": status,
+                "partner_id": partner_id,
+                "type": type,
+                "category": category,
+            },
+        },
+    )
+
+    filename = f"clients_{datetime.now(UTC).strftime('%Y-%m-%d')}.xlsx"
+    return StreamingResponse(
+        BytesIO(content),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
     )
 
 

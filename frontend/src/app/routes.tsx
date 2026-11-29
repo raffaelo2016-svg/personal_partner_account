@@ -107,6 +107,8 @@ export const router = createBrowserRouter([
         element: <RoleGuard allowedRoles={['admin', 'super_admin']}><AdminLayout /></RoleGuard>,
         children: [
           { index: true, lazy: lazyPage(() => import('./pages/AdminDashboard')) },
+          { path: 'cases', lazy: lazyPage(() => import('./pages/AdminCases')) },
+          { path: 'cases/list', lazy: lazyPage(() => import('./pages/AdminCaseList')) },
           { path: 'partners', lazy: lazyPage(() => import('./pages/AdminPartners')) },
           { path: 'partners/without-clients', lazy: lazyPage(() => import('./pages/AdminPartnersWithoutClients')) },
           { path: 'partners/new', lazy: lazyPage(() => import('./pages/AdminAddPartner')) },
