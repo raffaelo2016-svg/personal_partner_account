@@ -51,7 +51,7 @@ def _cell(ref: str, value: object, style: int = 0) -> str:
         return ""
     if isinstance(value, bool):
         return f'<c r="{ref}" t="b" s="{style}"><v>{1 if value else 0}</v></c>'
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         return f'<c r="{ref}" s="{style}"><v>{value}</v></c>'
 
     text = _clean_text(value)
