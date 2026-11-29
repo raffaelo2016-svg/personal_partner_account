@@ -3,34 +3,38 @@
 Журнал пишется фоновой задачей. Если процесс завершится сразу после коммита,
 asyncio.run закроет цикл и запись `shared_account_disabled` не сохранится.
 Регрессия: запись должна оказаться в audit_logs к моменту выхода из скрипта.
+
+Скрипт запускается отдельным процессом — как в проде. Внутри тестового
+процесса asyncio.run не вызывается: он обнулил бы текущий цикл событий,
+и все следующие асинхронные тесты упали бы с «There is no current event
+loop in thread 'MainThread'».
 """
 
-import argparse
-import asyncio
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
 
 from app.models.audit_log import AuditLog
 from app.models.user import User
+from tests.conftest import async_session_test
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
+RUN_SCRIPT = """
+import sys
+
 from app.scripts import migrate_shared_account as script
-from tests.conftest import TEST_DATABASE_URL
+
+sys.argv = ["migrate_shared_account", "--email", "shared@test.local"]
+raise SystemExit(script.main())
+"""
 
 
-def _session_factory():
-    """Изолированный движок без пула.
-
-    Скрипт в проде запускается через asyncio.run, а тест — несколькими такими
-    циклами. NullPool отдаёт соединение в том цикле, который его создал:
-    иначе пул возвращает соединение из уже закрытого цикла и тест зависает.
-    """
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
-    return async_sessionmaker(engine, expire_on_commit=False)
-
-
-async def _seed(session_factory) -> None:
-    async with session_factory() as session:
+async def test_shared_account_disable_keeps_audit_record():
+    async with async_session_test() as session:
         session.add_all(
             [
                 User(
@@ -49,9 +53,20 @@ async def _seed(session_factory) -> None:
         )
         await session.commit()
 
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(part for part in (str(BACKEND_ROOT), env.get("PYTHONPATH", "")) if part)
 
-async def _check(session_factory) -> None:
-    async with session_factory() as session:
+    result = subprocess.run(
+        [sys.executable, "-c", RUN_SCRIPT],
+        cwd=BACKEND_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    async with async_session_test() as session:
         shared = (await session.execute(select(User).where(User.email == "shared@test.local"))).scalar_one()
         assert shared.is_active is False
         assert shared.is_legacy_shared is True
@@ -62,29 +77,3 @@ async def _check(session_factory) -> None:
             .all()
         )
         assert [row.target_label for row in rows] == ["shared@test.local"]
-
-
-def test_shared_account_disable_keeps_audit_record(monkeypatch):
-    session_factory = _session_factory()
-
-    asyncio.run(_seed(session_factory))
-
-    monkeypatch.setattr(script, "async_session", session_factory)
-    # Журнал пишется через app.database.async_session — уводим и его на
-    # изолированный движок, чтобы основной пул не прилипал к чужому циклу.
-    monkeypatch.setattr("app.database.async_session", session_factory)
-
-    args = argparse.Namespace(
-        email="shared@test.local",
-        invite=[],
-        invite_file=None,
-        role="admin",
-        ttl=72,
-        dry_run=False,
-    )
-
-    # Как в проде: один asyncio.run на весь проход.
-    assert asyncio.run(script._run(args)) == 0
-
-    # После выхода из цикла запись журнала должна быть в базе.
-    asyncio.run(_check(session_factory))
