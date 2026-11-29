@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
-from typing import TypeVar
 
 import structlog
 from sqlalchemy import create_engine, func, select
@@ -23,10 +22,9 @@ from app.integrations.bitrix24.tasks import discover_remote_tasks, reconcile_rem
 from app.models.bitrix_sync import BitrixEntityMap
 
 logger = structlog.get_logger()
-ResultT = TypeVar("ResultT")
 
 
-async def _run_with_disposed_pool(awaitable: Awaitable[ResultT]) -> ResultT:
+async def _run_with_disposed_pool[ResultT](awaitable: Awaitable[ResultT]) -> ResultT:
     """Run one Celery async unit and close its loop-bound DB pool afterwards."""
     try:
         return await awaitable
@@ -34,7 +32,7 @@ async def _run_with_disposed_pool(awaitable: Awaitable[ResultT]) -> ResultT:
         await async_engine.dispose()
 
 
-def _run_async(awaitable: Awaitable[ResultT]) -> ResultT:
+def _run_async[ResultT](awaitable: Awaitable[ResultT]) -> ResultT:
     """Keep pooled asyncpg connections from leaking across asyncio.run loops."""
     try:
         previous_loop = asyncio.get_event_loop()

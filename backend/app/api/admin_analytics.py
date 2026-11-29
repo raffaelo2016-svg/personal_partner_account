@@ -46,19 +46,12 @@ async def cases_analytics(
     active = Client.deleted_at.is_(None)
 
     status_rows = (
-        await db.execute(
-            select(Client.status, func.count().label("count"))
-            .where(active)
-            .group_by(Client.status)
-        )
+        await db.execute(select(Client.status, func.count().label("count")).where(active).group_by(Client.status))
     ).all()
     status_counts = {row.status: int(row.count) for row in status_rows}
     total = sum(status_counts.values())
 
-    by_status = [
-        {"status": status, "count": status_counts.get(status, 0)}
-        for status in STATUS_ORDER
-    ]
+    by_status = [{"status": status, "count": status_counts.get(status, 0)} for status in STATUS_ORDER]
     # Статусы, которых нет в справочнике, не теряем — показываем в конце.
     known = set(STATUS_ORDER)
     for status, count in status_counts.items():
@@ -100,9 +93,7 @@ async def cases_analytics(
         )
     ).scalar() or 0
 
-    new_clients = (
-        await db.execute(select(func.count()).where(active, Client.created_at >= new_cutoff))
-    ).scalar() or 0
+    new_clients = (await db.execute(select(func.count()).where(active, Client.created_at >= new_cutoff))).scalar() or 0
 
     in_court_now = status_counts.get("realization", 0) + status_counts.get("auction", 0)
 

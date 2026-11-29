@@ -51,18 +51,12 @@ def test_sheet_names_and_values() -> None:
     assert values == ["ФИО", "Дней", "Петров"]
 
     # Число записано числом, а не строкой.
-    numeric = [
-        cell
-        for cell in sheet.iter(f"{MAIN_NS}c")
-        if cell.get("r") == "B2"
-    ]
+    numeric = [cell for cell in sheet.iter(f"{MAIN_NS}c") if cell.get("r") == "B2"]
     assert numeric and numeric[0].get("t") is None
 
 
 def test_escaping_and_illegal_characters() -> None:
-    payload = build_xlsx(
-        [Sheet(name="Тест", columns=[("Поле", 20)], rows=[["ООО «Ромашка» & <партнёр>\x00"]])]
-    )
+    payload = build_xlsx([Sheet(name="Тест", columns=[("Поле", 20)], rows=[["ООО «Ромашка» & <партнёр>\x00"]])])
     xml = _parts(payload)["xl/worksheets/sheet1.xml"].decode("utf-8")
 
     assert "&amp;" in xml

@@ -57,10 +57,7 @@ def _cell(ref: str, value: object, style: int = 0) -> str:
     text = _clean_text(value)
     if text == "":
         return ""
-    return (
-        f'<c r="{ref}" t="inlineStr" s="{style}">'
-        f'<is><t xml:space="preserve">{escape(text)}</t></is></c>'
-    )
+    return f'<c r="{ref}" t="inlineStr" s="{style}"><is><t xml:space="preserve">{escape(text)}</t></is></c>'
 
 
 def _sheet_xml(sheet: Sheet) -> str:
@@ -70,8 +67,7 @@ def _sheet_xml(sheet: Sheet) -> str:
     )
 
     header_cells = "".join(
-        _cell(f"{_col_letter(i)}1", title, _HEADER_STYLE)
-        for i, (title, _) in enumerate(sheet.columns)
+        _cell(f"{_col_letter(i)}1", title, _HEADER_STYLE) for i, (title, _) in enumerate(sheet.columns)
     )
     rows_xml = [f'<row r="1" ht="20" customHeight="1">{header_cells}</row>']
 

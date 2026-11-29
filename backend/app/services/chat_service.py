@@ -278,8 +278,7 @@ async def list_admin_rooms(
         rooms = [
             r
             for r in rooms
-            if pattern
-            in (partners.get(str(r.partner_id), None) and partners[str(r.partner_id)].company_name or "").lower()
+            if pattern in (partners.get(str(r.partner_id)) and partners[str(r.partner_id)].company_name or "").lower()
         ]
 
     room_ids = [room.id for room in rooms]
