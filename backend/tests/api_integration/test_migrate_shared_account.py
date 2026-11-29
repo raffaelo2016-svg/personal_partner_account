@@ -9,39 +9,49 @@ import argparse
 import asyncio
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.scripts import migrate_shared_account as script
-from tests.conftest import async_session_test
+from tests.conftest import TEST_DATABASE_URL
 
 
-def _seed() -> None:
-    async def _run() -> None:
-        async with async_session_test() as session:
-            session.add_all(
-                [
-                    User(
-                        email="actor@test.local",
-                        hashed_password="x",
-                        role="super_admin",
-                        is_active=True,
-                    ),
-                    User(
-                        email="shared@test.local",
-                        hashed_password="x",
-                        role="admin",
-                        is_active=True,
-                    ),
-                ]
-            )
-            await session.commit()
+def _session_factory():
+    """Изолированный движок без пула.
 
-    asyncio.run(_run())
+    Скрипт в проде запускается через asyncio.run, а тест — несколькими такими
+    циклами. NullPool отдаёт соединение в том цикле, который его создал:
+    иначе пул возвращает соединение из уже закрытого цикла и тест зависает.
+    """
+    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+    return async_sessionmaker(engine, expire_on_commit=False)
 
 
-async def _check() -> None:
-    async with async_session_test() as session:
+async def _seed(session_factory) -> None:
+    async with session_factory() as session:
+        session.add_all(
+            [
+                User(
+                    email="actor@test.local",
+                    hashed_password="x",
+                    role="super_admin",
+                    is_active=True,
+                ),
+                User(
+                    email="shared@test.local",
+                    hashed_password="x",
+                    role="admin",
+                    is_active=True,
+                ),
+            ]
+        )
+        await session.commit()
+
+
+async def _check(session_factory) -> None:
+    async with session_factory() as session:
         shared = (await session.execute(select(User).where(User.email == "shared@test.local"))).scalar_one()
         assert shared.is_active is False
         assert shared.is_legacy_shared is True
@@ -55,8 +65,14 @@ async def _check() -> None:
 
 
 def test_shared_account_disable_keeps_audit_record(monkeypatch):
-    _seed()
-    monkeypatch.setattr(script, "async_session", async_session_test)
+    session_factory = _session_factory()
+
+    asyncio.run(_seed(session_factory))
+
+    monkeypatch.setattr(script, "async_session", session_factory)
+    # Журнал пишется через app.database.async_session — уводим и его на
+    # изолированный движок, чтобы основной пул не прилипал к чужому циклу.
+    monkeypatch.setattr("app.database.async_session", session_factory)
 
     args = argparse.Namespace(
         email="shared@test.local",
@@ -67,8 +83,8 @@ def test_shared_account_disable_keeps_audit_record(monkeypatch):
         dry_run=False,
     )
 
-    # Так же, как в проде: отдельный asyncio.run на весь проход.
+    # Как в проде: один asyncio.run на весь проход.
     assert asyncio.run(script._run(args)) == 0
 
     # После выхода из цикла запись журнала должна быть в базе.
-    asyncio.run(_check())
+    asyncio.run(_check(session_factory))
