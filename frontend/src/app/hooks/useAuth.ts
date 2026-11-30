@@ -19,7 +19,12 @@ export function useLogin() {
     mutationFn: (payload: LoginPayload) => loginApi(payload),
     onSuccess: (data) => {
       login(
-        { id: data.user.id, email: data.user.email, role: data.user.role },
+        {
+          id: data.user.id,
+          email: data.user.email,
+          role: data.user.role,
+          can_verify_clients: data.user.can_verify_clients,
+        },
         data.access_token,
       );
       const isAdmin = data.user.role === 'admin' || data.user.role === 'super_admin';

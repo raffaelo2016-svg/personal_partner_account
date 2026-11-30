@@ -16,6 +16,7 @@ from app.api.admin_agents import router as admin_agents_router
 from app.api.admin_analytics import router as admin_analytics_router
 from app.api.admin_bitrix_attention import router as admin_bitrix_attention_router
 from app.api.admin_chat import router as admin_chat_router
+from app.api.admin_client_verifications import router as admin_client_verifications_router
 from app.api.admin_clients import router as admin_clients_router
 from app.api.admin_dashboard import router as admin_dashboard_router
 from app.api.admin_finance import router as admin_finance_router
@@ -359,6 +360,7 @@ app.include_router(admin_news_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
 app.include_router(admin_partners_router, prefix="/api/v1")
 app.include_router(admin_clients_router, prefix="/api/v1")
+app.include_router(admin_client_verifications_router, prefix="/api/v1")
 app.include_router(admin_analytics_router, prefix="/api/v1")
 app.include_router(training_router, prefix="/api/v1")
 app.include_router(admin_dashboard_router, prefix="/api/v1")

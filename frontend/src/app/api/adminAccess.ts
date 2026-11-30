@@ -13,6 +13,7 @@ export interface AdminUser {
   last_login_at: string | null;
   created_at: string;
   is_legacy_shared: boolean;
+  can_verify_clients: boolean;
 }
 
 export interface Invite {
@@ -88,7 +89,12 @@ export async function listAdmins(search?: string): Promise<AdminUser[]> {
 
 export async function updateAdmin(
   id: string,
-  payload: { role?: 'admin' | 'super_admin'; is_active?: boolean; full_name?: string | null },
+  payload: {
+    role?: 'admin' | 'super_admin';
+    is_active?: boolean;
+    full_name?: string | null;
+    can_verify_clients?: boolean;
+  },
 ): Promise<AdminUser> {
   const { data } = await apiClient.patch(`/admin/users/${id}`, payload);
   return data;

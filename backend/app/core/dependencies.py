@@ -108,3 +108,27 @@ def require_role(*roles: str):
         return current_user
 
     return checker
+
+
+def user_can_verify_clients(user) -> bool:
+    """Доступ к ручной проверке клиентов.
+
+    Супер-администратор имеет доступ всегда; остальным его выдаёт супер-админ
+    флагом ``can_verify_clients`` в карточке администратора.
+    """
+    return user.role == "super_admin" or bool(getattr(user, "can_verify_clients", False))
+
+
+async def require_client_verification(current_user=Depends(get_current_user)):  # noqa: B008
+    if user_can_verify_clients(current_user):
+        return current_user
+    logger.warning(
+        "client_verification_access_denied",
+        user_id=str(current_user.id),
+        user_role=current_user.role,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Client verification is not available for this account",
+        headers={"code": "CLIENT_VERIFICATION_FORBIDDEN"},
+    )

@@ -6,6 +6,7 @@ export interface AuthUser {
   id: string;
   email: string;
   role: 'partner' | 'admin' | 'super_admin' | 'agent';
+  can_verify_clients?: boolean;
 }
 
 interface AuthState {

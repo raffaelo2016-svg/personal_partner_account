@@ -57,12 +57,14 @@ class AdminRead(BaseModel):
     last_login_at: datetime | None
     created_at: datetime
     is_legacy_shared: bool
+    can_verify_clients: bool = False
 
 
 class AdminUpdate(BaseModel):
     role: str | None = Field(default=None, pattern=r"^(admin|super_admin)$")
     is_active: bool | None = None
     full_name: str | None = Field(default=None, max_length=255)
+    can_verify_clients: bool | None = None
 
 
 class AuditEntry(BaseModel):

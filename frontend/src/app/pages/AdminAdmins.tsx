@@ -73,6 +73,7 @@ const ACTION_LABELS: Record<string, string> = {
   user_unblocked: 'Разблокировка',
   user_role_changed: 'Смена роли',
   user_profile_changed: 'ФИО сотрудника',
+  user_permissions_changed: 'Права доступа',
   partner_registered: 'Регистрация партнёра',
 };
 
@@ -90,6 +91,7 @@ const ACCESS_ACTIONS = new Set([
   'user_unblocked',
   'user_role_changed',
   'user_profile_changed',
+  'user_permissions_changed',
   'shared_account_disabled',
   'password_reset_requested',
   'password_reset_completed',
@@ -144,6 +146,10 @@ export default function AdminAdmins() {
   const [inviteBusy, setInviteBusy] = useState(false);
   const [nameEditingId, setNameEditingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
+  const [accessAdmin, setAccessAdmin] = useState<AdminUser | null>(null);
+  const [accessValue, setAccessValue] = useState(false);
+  const [accessBusy, setAccessBusy] = useState(false);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const [createdInvite, setCreatedInvite] = useState<Invite | null>(null);
 
   const loadAdmins = useCallback(async () => {
@@ -245,6 +251,28 @@ export default function AdminAdmins() {
       await loadAdmins();
     } catch (err) {
       setError(getApiErrorMessage(err));
+    }
+  };
+
+  const openAccess = (admin: AdminUser) => {
+    setAccessAdmin(admin);
+    setAccessValue(admin.can_verify_clients);
+    setAccessError(null);
+  };
+
+  const saveAccess = async () => {
+    if (!accessAdmin) return;
+    setAccessBusy(true);
+    setAccessError(null);
+    try {
+      await updateAdmin(accessAdmin.id, { can_verify_clients: accessValue });
+      setNotice('Доступ к проверке клиентов обновлён');
+      setAccessAdmin(null);
+      await loadAdmins();
+    } catch (err) {
+      setAccessError(getApiErrorMessage(err));
+    } finally {
+      setAccessBusy(false);
     }
   };
 
@@ -459,7 +487,7 @@ export default function AdminAdmins() {
                       </div>
                     ) : (
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span
                             className={
                               admin.full_name?.trim() ? 'font-medium text-gray-900' : 'text-gray-400'
@@ -474,6 +502,15 @@ export default function AdminAdmins() {
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
+                          {admin.role === 'super_admin' ? (
+                            <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                              Всегда есть
+                            </span>
+                          ) : admin.can_verify_clients ? (
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                              Проверка
+                            </span>
+                          ) : null}
                         </div>
                         <div className="text-xs text-gray-500">{admin.email}</div>
                         {admin.is_legacy_shared && (
@@ -510,6 +547,13 @@ export default function AdminAdmins() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
+                      <button
+                        onClick={() => openAccess(admin)}
+                        title="Доступы"
+                        className="p-2 rounded-md text-gray-400 hover:text-blue-600 hover:bg-blue-50"
+                      >
+                        <KeyRound className="w-4 h-4" />
+                      </button>
                       <button
                         onClick={() => handleResetPassword(admin)}
                         title="Сбросить пароль"
@@ -863,6 +907,186 @@ export default function AdminAdmins() {
             </div>
           </div>
         </div>
+      )}
+
+      {accessAdmin && (
+        <>
+          <div
+            className="fixed inset-0 z-[60] bg-gray-950/35"
+            onClick={() => setAccessAdmin(null)}
+            role="presentation"
+          />
+          <aside className="fixed inset-y-0 right-0 z-[70] flex w-[430px] max-w-full flex-col bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-gray-100 px-5 py-4">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
+                  Карточка администратора
+                </p>
+                <h2 className="mt-1 text-lg font-semibold text-gray-950">
+                  {accessAdmin.full_name?.trim() || 'ФИО не заполнено'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccessAdmin(null)}
+                aria-label="Закрыть"
+                className="rounded-lg p-2 text-gray-400 hover:bg-gray-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-600 text-sm font-semibold text-white">
+                  {(accessAdmin.full_name?.trim() || accessAdmin.email)
+                    .split(/\s+/)
+                    .map((part) => part[0])
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </div>
+                <div>
+                  <p className="font-medium text-gray-900">{accessAdmin.email}</p>
+                  <p className="text-xs text-gray-500">Логин: {accessAdmin.login ?? '—'}</p>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <p className="text-xs text-gray-500">Роль</p>
+                  <p className="mt-0.5 font-medium text-gray-900">
+                    {accessAdmin.role === 'super_admin' ? 'Супер-админ' : 'Администратор'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Статус</p>
+                  <p
+                    className={`mt-0.5 inline-flex items-center gap-1.5 ${
+                      accessAdmin.is_active ? 'text-emerald-700' : 'text-red-700'
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        accessAdmin.is_active ? 'bg-emerald-500' : 'bg-red-500'
+                      }`}
+                    />
+                    {accessAdmin.is_active ? 'Активен' : 'Заблокирован'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Последний вход</p>
+                  <p className="mt-0.5 text-gray-900">{formatDateTime(accessAdmin.last_login_at)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">В системе с</p>
+                  <p className="mt-0.5 text-gray-900">{formatDateTime(accessAdmin.created_at)}</p>
+                </div>
+              </div>
+
+              <div className="mt-6 border-t border-gray-200" />
+
+              <div className="mt-5">
+                <h3 className="text-sm font-semibold text-gray-900">Доступы</h3>
+                <p className="mt-1 text-xs text-gray-500">
+                  Дополнительно к роли «Администратор». Меняет только супер-админ.
+                </p>
+              </div>
+
+              {accessError && (
+                <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {accessError}
+                </div>
+              )}
+
+              <div
+                className={`mt-3 rounded-xl border p-4 ${
+                  accessAdmin.role === 'super_admin' || accessValue
+                    ? 'border-emerald-200 bg-emerald-50'
+                    : 'border-gray-200 bg-gray-50'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                        accessAdmin.role === 'super_admin' || accessValue
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-gray-200 text-gray-500'
+                      }`}
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-gray-900">Проверка клиентов</p>
+                      <p className="mt-0.5 text-xs text-gray-600">
+                        Режим проверки, отметки и комментарии в карточках клиентов.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAccessValue((value) => !value)}
+                    disabled={accessAdmin.role === 'super_admin'}
+                    aria-label={accessValue ? 'Отключить доступ' : 'Включить доступ'}
+                    className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                      accessAdmin.role === 'super_admin' || accessValue
+                        ? 'bg-emerald-500'
+                        : 'bg-gray-300'
+                    } disabled:cursor-not-allowed`}
+                  >
+                    <span
+                      className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                        accessAdmin.role === 'super_admin' || accessValue ? 'right-0.5' : 'left-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+                {accessAdmin.role === 'super_admin' && (
+                  <p className="mt-2 text-xs text-emerald-800">
+                    Супер-админ имеет доступ к проверке всегда.
+                  </p>
+                )}
+              </div>
+
+              <div className="mt-3 flex items-start gap-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
+                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-gray-300 text-[10px] text-gray-400">
+                  i
+                </span>
+                <span>Супер-админ всегда имеет доступ. Изменения попадают в журнал доступа.</span>
+              </div>
+
+              <div className="mt-5 rounded-lg border border-gray-200 p-3">
+                <p className="text-xs text-gray-500">
+                  Сейчас доступ к проверке есть у{' '}
+                  <span className="font-medium text-gray-900">
+                    {admins.filter((a) => a.role === 'super_admin' || a.can_verify_clients).length} из{' '}
+                    {admins.filter((a) => a.is_active).length}
+                  </span>{' '}
+                  администраторов.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-2 border-t border-gray-100 px-5 py-4">
+              <button
+                type="button"
+                onClick={saveAccess}
+                disabled={accessBusy || accessAdmin.role === 'super_admin'}
+                className="flex-1 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {accessBusy ? 'Сохраняем…' : 'Сохранить'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccessAdmin(null)}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+              >
+                Отмена
+              </button>
+            </div>
+          </aside>
+        </>
       )}
     </div>
   );

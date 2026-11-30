@@ -10,8 +10,15 @@ export interface ClientFilters {
   status?: string;
   category?: string;
   partner_id?: string;
+  verification?: 'checked' | 'unchecked';
   page?: number;
   page_size?: number;
+}
+
+export interface ClientVerification {
+  checked_at: string;
+  checked_by_name: string | null;
+  comment: string | null;
 }
 
 export interface ClientData {
@@ -44,6 +51,7 @@ export interface ClientData {
   bitrix_deal_id?: string | null;
   bitrix_sync_requested_at?: string | null;
   bitrix_synced_at?: string | null;
+  verification?: ClientVerification | null;
   created_at: string;
   updated_at: string;
 }
@@ -181,6 +189,7 @@ export async function exportAdminClients(
       status: filters.status,
       partner_id: filters.partner_id,
       category: filters.category,
+      verification: filters.verification,
     },
     responseType: 'blob',
   });
@@ -193,6 +202,7 @@ export async function fetchAdminClients(filters: ClientFilters = {}): Promise<Pa
   if (filters.type) params.set('type', filters.type);
   if (filters.status) params.set('status', filters.status);
   if (filters.partner_id) params.set('partner_id', filters.partner_id);
+  if (filters.verification) params.set('verification', filters.verification);
   if (filters.page) params.set('page', String(filters.page));
   if (filters.page_size) params.set('page_size', String(filters.page_size));
 

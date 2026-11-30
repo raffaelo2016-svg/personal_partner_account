@@ -76,6 +76,7 @@ class UserRead(BaseModel):
     login: str | None = None
     role: UserRole
     company_name: str | None = None
+    can_verify_clients: bool = False
 
     model_config = {"from_attributes": True}
 

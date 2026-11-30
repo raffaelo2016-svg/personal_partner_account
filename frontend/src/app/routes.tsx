@@ -114,6 +114,7 @@ export const router = createBrowserRouter([
           { path: 'partners/new', lazy: lazyPage(() => import('./pages/AdminAddPartner')) },
           { path: 'partners/:id', lazy: lazyPage(() => import('./pages/AdminPartnerDetails')) },
           { path: 'clients', lazy: lazyPage(() => import('./pages/AdminClients')) },
+          { path: 'clients/verification', lazy: lazyPage(() => import('./pages/AdminClientVerification')) },
           { path: 'clients/:id', lazy: lazyPage(() => import('./pages/AdminDebtorDetails')) },
           { path: 'clients/:id/documents', lazy: lazyPage(() => import('./pages/ClientDocuments')) },
           { path: 'debtors/:id', lazy: lazyPage(() => import('./pages/AdminDebtorDetails')) },

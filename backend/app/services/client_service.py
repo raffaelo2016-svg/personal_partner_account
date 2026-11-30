@@ -4,10 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFound
 from app.models.client import Client
+from app.models.client_verification import ClientVerification
 from app.models.notification import Notification
 from app.models.partner import Partner
 from app.models.user import User
-from app.schemas.client import ClientCreate, ClientRead, ClientStats, ClientUpdate
+from app.schemas.client import ClientCreate, ClientRead, ClientStats, ClientUpdate, ClientVerificationRead
 from app.services.audit import audit_log
 
 logger = structlog.get_logger()
@@ -18,6 +19,7 @@ def _client_to_read(
     *,
     partner_name: str | None = None,
     court_fee_per_client: int | None = None,
+    verification: ClientVerificationRead | None = None,
 ) -> ClientRead:
     return ClientRead(
         id=str(c.id),
@@ -49,6 +51,7 @@ def _client_to_read(
         bitrix_deal_id=c.bitrix_deal_id,
         bitrix_sync_requested_at=c.bitrix_sync_requested_at,
         bitrix_synced_at=c.bitrix_synced_at,
+        verification=verification,
         created_at=c.created_at,
         updated_at=c.updated_at,
     )
@@ -69,23 +72,24 @@ IN_COURT_STATUSES = ["waiting_hearing", "restructuring", "auction"]
 COMPLETED_STATUSES = ["realization", "completed"]
 
 
-async def list_clients(
-    session: AsyncSession,
+def _checked_exists():
+    return select(ClientVerification.client_id).where(ClientVerification.client_id == Client.id).exists()
+
+
+def _apply_client_filters(
+    query,
     *,
     partner_id: str | None = None,
     search: str | None = None,
     client_type: str | None = None,
     status: str | None = None,
     category: str | None = None,
-    offset: int = 0,
-    limit: int = 20,
-) -> tuple[list[ClientRead], int]:
-    base_q = select(Client).where(Client.deleted_at.is_(None))
+):
     if partner_id:
-        base_q = base_q.where(Client.partner_id == partner_id)
+        query = query.where(Client.partner_id == partner_id)
     if search:
         pattern = f"%{search}%"
-        base_q = base_q.outerjoin(Partner, Client.partner_id == Partner.id).where(
+        query = query.outerjoin(Partner, Client.partner_id == Partner.id).where(
             Client.full_name.ilike(pattern)
             | Client.phone.ilike(pattern)
             | Client.email.ilike(pattern)
@@ -94,26 +98,51 @@ async def list_clients(
             | Partner.director_name.ilike(pattern)
         )
     if client_type:
-        base_q = base_q.where(Client.type == client_type)
+        query = query.where(Client.type == client_type)
     if status:
-        base_q = base_q.where(Client.status == status)
+        query = query.where(Client.status == status)
     if category == "before_court":
-        base_q = base_q.where(Client.status.in_(BEFORE_COURT_STATUSES))
+        query = query.where(Client.status.in_(BEFORE_COURT_STATUSES))
     elif category == "in_court":
-        base_q = base_q.where(Client.status.in_(IN_COURT_STATUSES))
+        query = query.where(Client.status.in_(IN_COURT_STATUSES))
     elif category == "completed":
-        base_q = base_q.where(Client.status.in_(COMPLETED_STATUSES))
+        query = query.where(Client.status.in_(COMPLETED_STATUSES))
+    return query
 
-    total = (await session.execute(select(func.count()).select_from(base_q.subquery()))).scalar() or 0
-    rows = (
-        (await session.execute(base_q.order_by(Client.created_at.desc()).offset(offset).limit(limit))).scalars().all()
-    )
+
+async def _build_reads(
+    session: AsyncSession,
+    rows: list[Client],
+    *,
+    with_verification: bool = False,
+) -> list[ClientRead]:
+    if not rows:
+        return []
 
     partner_ids = {c.partner_id for c in rows}
     partner_map: dict[str, Partner] = {}
     if partner_ids:
         p_rows = (await session.execute(select(Partner).where(Partner.id.in_(partner_ids)))).scalars().all()
         partner_map = {str(p.id): p for p in p_rows}
+
+    verification_map: dict[str, ClientVerificationRead] = {}
+    if with_verification:
+        v_rows = (
+            await session.execute(
+                select(
+                    ClientVerification,
+                    func.coalesce(User.full_name, User.email).label("checked_by_name"),
+                )
+                .outerjoin(User, User.id == ClientVerification.checked_by)
+                .where(ClientVerification.client_id.in_([c.id for c in rows]))
+            )
+        ).all()
+        for verification, checked_by_name in v_rows:
+            verification_map[str(verification.client_id)] = ClientVerificationRead(
+                checked_at=verification.checked_at,
+                checked_by_name=checked_by_name,
+                comment=verification.comment,
+            )
 
     return [
         _client_to_read(
@@ -122,21 +151,119 @@ async def list_clients(
             court_fee_per_client=partner_map[str(c.partner_id)].court_fee_per_client
             if str(c.partner_id) in partner_map
             else None,
+            verification=verification_map.get(str(c.id)),
         )
         for c in rows
-    ], total
+    ]
 
 
-async def get_client(session: AsyncSession, client_id: str, *, partner_id: str | None = None) -> ClientRead:
+async def list_clients(
+    session: AsyncSession,
+    *,
+    partner_id: str | None = None,
+    search: str | None = None,
+    client_type: str | None = None,
+    status: str | None = None,
+    category: str | None = None,
+    verification: str | None = None,
+    with_verification: bool = False,
+    offset: int = 0,
+    limit: int = 20,
+) -> tuple[list[ClientRead], int]:
+    base_q = select(Client).where(Client.deleted_at.is_(None))
+    base_q = _apply_client_filters(
+        base_q,
+        partner_id=partner_id,
+        search=search,
+        client_type=client_type,
+        status=status,
+        category=category,
+    )
+    if verification == "checked":
+        base_q = base_q.where(_checked_exists())
+    elif verification == "unchecked":
+        base_q = base_q.where(~_checked_exists())
+
+    total = (await session.execute(select(func.count()).select_from(base_q.subquery()))).scalar() or 0
+    rows = (
+        (await session.execute(base_q.order_by(Client.created_at.desc()).offset(offset).limit(limit))).scalars().all()
+    )
+    return await _build_reads(session, rows, with_verification=with_verification), total
+
+
+async def get_verification_summary(
+    session: AsyncSession,
+    *,
+    partner_id: str | None = None,
+    search: str | None = None,
+    client_type: str | None = None,
+    status: str | None = None,
+    category: str | None = None,
+) -> tuple[int, int, int]:
+    base_q = select(Client).where(Client.deleted_at.is_(None))
+    base_q = _apply_client_filters(
+        base_q,
+        partner_id=partner_id,
+        search=search,
+        client_type=client_type,
+        status=status,
+        category=category,
+    )
+    total = (await session.execute(select(func.count()).select_from(base_q.subquery()))).scalar() or 0
+    checked = (
+        await session.execute(select(func.count()).select_from(base_q.where(_checked_exists()).subquery()))
+    ).scalar() or 0
+    return total, checked, max(total - checked, 0)
+
+
+async def list_verification_queue(
+    session: AsyncSession,
+    *,
+    search: str | None = None,
+    status: str | None = None,
+    sort: str = "oldest",
+    offset: int = 0,
+    limit: int = 50,
+) -> tuple[list[ClientRead], int, int, int]:
+    base_q = select(Client).where(Client.deleted_at.is_(None))
+    if search:
+        pattern = f"%{search}%"
+        base_q = base_q.where(
+            Client.full_name.ilike(pattern) | Client.case_number.ilike(pattern) | Client.phone.ilike(pattern)
+        )
+    if status:
+        base_q = base_q.where(Client.status == status)
+
+    total = (await session.execute(select(func.count()).select_from(base_q.subquery()))).scalar() or 0
+    checked = (
+        await session.execute(select(func.count()).select_from(base_q.where(_checked_exists()).subquery()))
+    ).scalar() or 0
+
+    order = Client.created_at.asc() if sort == "oldest" else Client.created_at.desc()
+    rows = (
+        (await session.execute(base_q.where(~_checked_exists()).order_by(order).offset(offset).limit(limit)))
+        .scalars()
+        .all()
+    )
+    items = await _build_reads(session, rows, with_verification=False)
+    return items, total, checked, max(total - checked, 0)
+
+
+async def get_client(
+    session: AsyncSession,
+    client_id: str,
+    *,
+    partner_id: str | None = None,
+    with_verification: bool = False,
+) -> ClientRead:
     client = await session.get(Client, client_id)
     if not client or client.deleted_at is not None:
         raise NotFound("Client not found")
     if partner_id and str(client.partner_id) != partner_id:
         raise NotFound("Client not found")
 
-    partner = await session.get(Partner, client.partner_id)
-    p_name = partner.company_name if partner else None
-    return _client_to_read(client, partner_name=p_name)
+    reads = await _build_reads(session, [client], with_verification=with_verification)
+    return reads[0]
 
 
 async def create_client(session: AsyncSession, partner_id: str, data: ClientCreate) -> ClientRead:
@@ -218,11 +345,15 @@ async def create_client(session: AsyncSession, partner_id: str, data: ClientCrea
 
     audit_log(action="create_client", target_id=str(client.id), target_type="client")
     logger.info("client_created", client_id=str(client.id), partner_id=partner_id)
-    p_name = partner.company_name if partner else None
-    return _client_to_read(client, partner_name=p_name)
+    return _client_to_read(client, partner_name=partner.company_name if partner else None)
 
 
-async def retry_client_bitrix_sync(session: AsyncSession, client_id: str) -> ClientRead:
+async def retry_client_bitrix_sync(
+    session: AsyncSession,
+    client_id: str,
+    *,
+    with_verification: bool = False,
+) -> ClientRead:
     client = await session.get(Client, client_id)
     if not client or client.deleted_at is not None:
         raise NotFound("Client not found")
@@ -234,7 +365,8 @@ async def retry_client_bitrix_sync(session: AsyncSession, client_id: str) -> Cli
 
     await schedule_client_creation(session, client, partner=partner, retry=True)
     await session.flush()
-    return _client_to_read(client, partner_name=partner.company_name)
+    reads = await _build_reads(session, [client], with_verification=with_verification)
+    return reads[0]
 
 
 async def update_client(
@@ -243,6 +375,7 @@ async def update_client(
     data: ClientUpdate,
     *,
     partner_id: str | None = None,
+    with_verification: bool = False,
 ) -> ClientRead:
     client = await session.get(Client, client_id)
     if not client or client.deleted_at is not None:
@@ -288,8 +421,8 @@ async def update_client(
         fields=list(update_data.keys()),
         court_date_changed=court_date_changed,
     )
-    p_name = partner.company_name if partner else None
-    return _client_to_read(client, partner_name=p_name)
+    reads = await _build_reads(session, [client], with_verification=with_verification)
+    return reads[0]
 
 
 async def delete_client(
