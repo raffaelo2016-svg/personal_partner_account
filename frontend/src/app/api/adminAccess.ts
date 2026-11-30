@@ -50,6 +50,27 @@ export interface AuditPage {
   total: number;
 }
 
+export interface AdminCardAdmin {
+  id: string;
+  full_name: string | null;
+  email: string;
+  position: string | null;
+  avatar_url: string | null;
+}
+
+export interface AdminCardPartner {
+  id: string;
+  company_name: string;
+  region: string | null;
+  status: string;
+  clients_count: number;
+}
+
+export interface AdminPartnersResponse {
+  admin: AdminCardAdmin;
+  partners: AdminCardPartner[];
+}
+
 export async function getSetupStatus(): Promise<{ needs_setup: boolean }> {
   const { data } = await apiClient.get('/setup/status');
   return data;
@@ -97,6 +118,26 @@ export async function updateAdmin(
 export async function resetAdminPassword(id: string): Promise<{ message: string }> {
   const { data } = await apiClient.post(`/admin/users/${id}/reset-password`);
   return data;
+}
+
+export async function fetchAdminPartners(adminId: string): Promise<AdminPartnersResponse> {
+  const { data } = await apiClient.get<AdminPartnersResponse>(`/admin/users/${adminId}/partners`);
+  return data;
+}
+
+/** Добавляет и перезакрепляет партнёров за администратором (только super_admin). */
+export async function assignPartnersToAdmin(
+  adminId: string,
+  partnerIds: string[],
+): Promise<AdminPartnersResponse> {
+  const { data } = await apiClient.put<AdminPartnersResponse>(`/admin/users/${adminId}/partners`, {
+    partner_ids: partnerIds,
+  });
+  return data;
+}
+
+export async function removePartnerFromAdmin(adminId: string, partnerId: string): Promise<void> {
+  await apiClient.delete(`/admin/users/${adminId}/partners/${partnerId}`);
 }
 
 export async function listInvites(): Promise<Invite[]> {

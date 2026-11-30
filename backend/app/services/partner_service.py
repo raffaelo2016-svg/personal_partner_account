@@ -22,6 +22,7 @@ from app.schemas.partner import (
     PartnerUpdate,
 )
 from app.services.audit import audit_log
+from app.services.avatar_service import build_avatar_url
 from app.services.client_service import COMPLETED_STATUSES
 from app.validation.regions import timezone_for_region
 
@@ -80,6 +81,9 @@ async def list_partners(
         u_rows = (await session.execute(select(User.id, User.email).where(User.id.in_(user_ids)))).all()
         user_map = {r.id: r.email for r in u_rows}
 
+    # Batch: персональные администраторы (имя для карточки партнёра)
+    manager_map = await _managers_batch(session, {p.manager_user_id for p in partners if p.manager_user_id})
+
     # Batch: client status counts per partner
     counts_map = await _get_client_status_counts_batch(session, partner_ids)
 
@@ -91,7 +95,18 @@ async def list_partners(
         counts = counts_map.get(p.id, {})
         finance = finance_map.get(p.id, {})
         email = user_map.get(p.user_id)
-        items.append(_partner_to_read(p, email=email, **counts, **finance))
+        items.append(
+            _partner_to_read(
+                p,
+                email=email,
+                manager_name=_person_name(manager_map.get(p.manager_user_id)),
+                manager_avatar_url=build_avatar_url(manager_map[p.manager_user_id].avatar_key)
+                if p.manager_user_id in manager_map
+                else None,
+                **counts,
+                **finance,
+            )
+        )
 
     return items, total
 
@@ -222,7 +237,34 @@ async def get_partner(session: AsyncSession, partner_id: str) -> PartnerRead:
         agent = await session.get(Agent, partner.agent_id)
         agent_name = agent.full_name if agent else None
 
-    return _partner_to_read(partner, email=email, agent_name=agent_name, **counts, **finance)
+    manager = None
+    if partner.manager_user_id is not None:
+        manager = await session.get(User, partner.manager_user_id)
+
+    return _partner_to_read(
+        partner,
+        email=email,
+        agent_name=agent_name,
+        manager_name=_person_name(manager),
+        manager_avatar_url=build_avatar_url(manager.avatar_key) if manager else None,
+        **counts,
+        **finance,
+    )
+
+
+def _person_name(user: User | None) -> str | None:
+    """Имя сотрудника для подписи: ФИО, иначе почта."""
+    if user is None:
+        return None
+    return " ".join((user.full_name or "").split()).strip() or user.email
+
+
+async def _managers_batch(session: AsyncSession, manager_ids: set) -> dict:
+    """Персональные администраторы пачкой — один запрос на список."""
+    if not manager_ids:
+        return {}
+    rows = (await session.execute(select(User).where(User.id.in_(manager_ids)))).scalars().all()
+    return {user.id: user for user in rows}
 
 
 async def _get_client_status_counts(session: AsyncSession, partner_id) -> dict:
@@ -370,6 +412,8 @@ def _partner_to_read(
     finance_overdue_debt: int = 0,
     finance_paid: int = 0,
     agent_name: str | None = None,
+    manager_name: str | None = None,
+    manager_avatar_url: str | None = None,
 ) -> PartnerRead:
     return PartnerRead(
         id=str(partner.id),
@@ -395,6 +439,9 @@ def _partner_to_read(
         status=partner.status,
         agent_id=str(partner.agent_id) if partner.agent_id else None,
         agent_name=agent_name,
+        manager_id=str(partner.manager_user_id) if partner.manager_user_id else None,
+        manager_name=manager_name,
+        manager_avatar_url=manager_avatar_url,
         created_at=partner.created_at,
         updated_at=partner.updated_at,
         bitrix_sync_status=partner.bitrix_sync_status,

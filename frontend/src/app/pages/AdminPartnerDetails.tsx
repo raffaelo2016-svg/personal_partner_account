@@ -1,7 +1,7 @@
 import {
   ArrowLeft, Mail, Phone, Calendar, Users, Briefcase,
   Building, Edit, Ban, CheckCircle, AlertCircle, Loader2, ShieldCheck, X, Trash2, RefreshCw, Link2,
-  WalletCards, CircleDollarSign, Clock3, Gift, CalendarClock, Search, ChevronLeft, ChevronRight,
+  WalletCards, CircleDollarSign, Clock3, Gift, CalendarClock, Search, ChevronLeft, ChevronRight, User,
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import type { Partner, PartnerUpdate } from '@/app/types';
 import CaseArbitrLink from '../components/CaseArbitrLink';
 import { PartnerLocalTime } from '../components/PartnerLocalTime';
+import Avatar from '../components/Avatar';
 
 const STATUS_LABELS: Record<string, string> = {
   active: 'Активный',
@@ -596,6 +597,42 @@ export default function AdminPartnerDetails() {
         <p className="text-xs text-gray-400 mt-2">
           Привязка меняется только с причиной и попадает в журнал. Перепривязка возможна, отвязка — тоже.
         </p>
+      </div>
+
+      {/* Персональный администратор */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 className="text-lg font-semibold text-gray-900">Персональный администратор</h2>
+          <span className="text-xs text-gray-400">Меняет только супер-админ</span>
+        </div>
+        {partner.manager_id ? (
+          <div className="flex items-center gap-3">
+            <Avatar
+              src={partner.manager_avatar_url}
+              name={partner.manager_name}
+              fallbackText="А"
+              size="md"
+            />
+            <div className="min-w-0">
+              <p className="truncate font-medium text-gray-900">
+                {partner.manager_name?.trim() || 'Администратор'}
+              </p>
+              <p className="text-sm text-gray-500">Закреплён за партнёром</p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100">
+              <User className="h-5 w-5 text-gray-400" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-gray-700">Не закреплён</p>
+              <p className="text-xs text-gray-400">
+                Супер-админ может закрепить администратора в карточке сотрудника.
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Финансовая информация */}

@@ -12,13 +12,20 @@ from app.models.user import User
 from tests.conftest import async_session_test
 
 
-async def _create_user(email: str, password: str, role: str, is_active: bool = True) -> User:
+async def _create_user(
+    email: str,
+    password: str,
+    role: str,
+    is_active: bool = True,
+    full_name: str | None = None,
+) -> User:
     async with async_session_test() as session:
         user = User(
             email=email,
             hashed_password=hash_password(password),
             role=role,
             is_active=is_active,
+            full_name=full_name,
         )
         session.add(user)
         await session.commit()
@@ -98,6 +105,24 @@ async def admin_user():
 @pytest.fixture
 async def admin_token(client, admin_user):
     return await _login(client, "integ_admin@test.com", "admin123")
+
+
+# ── Super-admin / second admin fixtures (personalization) ──
+
+
+@pytest.fixture
+async def super_admin_user():
+    return await _create_user("integ_super_admin@test.com", "admin123", "super_admin", full_name="Супер Админ")
+
+
+@pytest.fixture
+async def super_admin_token(client, super_admin_user):
+    return await _login(client, "integ_super_admin@test.com", "admin123")
+
+
+@pytest.fixture
+async def second_admin_user():
+    return await _create_user("integ_admin2@test.com", "admin123", "admin", full_name="Второй Админ")
 
 
 # ── Helper: create client ──

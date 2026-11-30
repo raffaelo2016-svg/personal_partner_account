@@ -58,10 +58,8 @@ def _get_s3_public():
     return _s3_public_client
 
 
-def upload_file(data: bytes, original_name: str, mime_type: str) -> str:
-    ext = PurePosixPath(original_name).suffix.lower()
-    s3_key = f"uploads/{uuid.uuid4()}{ext}"
-
+def upload_object(data: bytes, s3_key: str, mime_type: str) -> str:
+    """Положить байты по заранее вычисленному ключу (аватары и т. п.)."""
     client = _get_s3()
     client.put_object(
         Bucket=settings.S3_BUCKET,
@@ -69,8 +67,14 @@ def upload_file(data: bytes, original_name: str, mime_type: str) -> str:
         Body=data,
         ContentType=mime_type,
     )
-    logger.info("s3_file_uploaded", key=s3_key, size=len(data))
+    logger.info("s3_object_uploaded", key=s3_key, size=len(data))
     return s3_key
+
+
+def upload_file(data: bytes, original_name: str, mime_type: str) -> str:
+    ext = PurePosixPath(original_name).suffix.lower()
+    s3_key = f"uploads/{uuid.uuid4()}{ext}"
+    return upload_object(data, s3_key, mime_type)
 
 
 def get_presigned_url(s3_key: str, expires_in: int = 900, *, filename: str | None = None) -> str:
@@ -107,6 +111,10 @@ def download_file(s3_key: str) -> bytes:
 
 async def upload_file_async(data: bytes, original_name: str, mime_type: str) -> str:
     return await asyncio.to_thread(upload_file, data, original_name, mime_type)
+
+
+async def upload_object_async(data: bytes, s3_key: str, mime_type: str) -> str:
+    return await asyncio.to_thread(upload_object, data, s3_key, mime_type)
 
 
 async def get_presigned_url_async(s3_key: str, expires_in: int = 900, *, filename: str | None = None) -> str:

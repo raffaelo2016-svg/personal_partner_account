@@ -13,6 +13,7 @@ class ChatRoomRead(BaseModel):
     last_message_at: datetime | None = None
     unread_count: int = 0
     partner_name: str | None = None
+    partner_avatar_url: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -32,6 +33,8 @@ class ChatMessageRead(BaseModel):
     room_id: str
     sender_id: str | None = None
     sender_type: str
+    sender_name: str | None = None
+    sender_avatar_url: str | None = None
     text: str
     delivery_status: str  # sent, delivered, read
     bitrix_sync_status: str

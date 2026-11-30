@@ -88,6 +88,9 @@ class PartnerRead(BaseModel):
     status: str
     agent_id: str | None = None
     agent_name: str | None = None
+    manager_id: str | None = None
+    manager_name: str | None = None
+    manager_avatar_url: str | None = None
     created_at: datetime
     updated_at: datetime
     bitrix_sync_status: str = "not_scheduled"

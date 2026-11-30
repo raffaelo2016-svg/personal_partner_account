@@ -5,7 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequest, FileTooLarge, Forbidden, NotFound, UnsupportedFileType
 from app.models.chat import ChatMessage, ChatMessageEvent, ChatRoom
+from app.models.partner import Partner
+from app.models.user import User
 from app.schemas.chat import ChatMessageEventRead, ChatMessageRead, ChatRoomRead
+from app.services.avatar_service import build_avatar_url
 from app.services.s3_service import delete_file_async, get_presigned_url, upload_file_async
 from app.validation.files import (
     ALLOWED_EXTENSIONS,
@@ -26,12 +29,19 @@ CHAT_ALLOWED_EXTENSIONS = ALLOWED_EXTENSIONS
 CHAT_ALLOWED_MIME_TYPES = ALLOWED_MIME_TYPES
 
 
-def _msg_to_read(m: ChatMessage) -> ChatMessageRead:
+def _msg_to_read(
+    m: ChatMessage,
+    *,
+    sender_name: str | None = None,
+    sender_avatar_url: str | None = None,
+) -> ChatMessageRead:
     return ChatMessageRead(
         id=str(m.id),
         room_id=str(m.room_id),
         sender_id=str(m.sender_id) if m.sender_id else None,
         sender_type=m.sender_type,
+        sender_name=sender_name,
+        sender_avatar_url=sender_avatar_url,
         text=m.text,
         delivery_status=m.delivery_status,
         bitrix_sync_status=m.bitrix_sync_status,
@@ -52,6 +62,50 @@ def _last_message_text(text: str | None, attachment_filename: str | None) -> str
     if attachment_filename:
         return f"Файл: {attachment_filename}"
     return "Файл"
+
+
+def _squeeze(value: str | None) -> str | None:
+    return " ".join((value or "").split()).strip() or None
+
+
+async def _sender_profiles(session: AsyncSession, messages: list[ChatMessage]) -> dict:
+    """Имена и аватары авторов пачкой — один запрос на список сообщений.
+
+    У партнёра ФИО часто пустое, поэтому подписью служит имя руководителя
+    или название компании из карточки партнёра.
+    """
+    sender_ids = {m.sender_id for m in messages if m.sender_id is not None}
+    if not sender_ids:
+        return {}
+
+    rows = (
+        await session.execute(
+            select(
+                User.id,
+                User.full_name,
+                User.avatar_key,
+                Partner.director_name,
+                Partner.company_name,
+            )
+            .outerjoin(Partner, Partner.user_id == User.id)
+            .where(User.id.in_(sender_ids))
+        )
+    ).all()
+
+    profiles: dict = {}
+    for row in rows:
+        name = _squeeze(row.full_name) or _squeeze(row.director_name) or _squeeze(row.company_name)
+        profiles[row.id] = (name, build_avatar_url(row.avatar_key))
+    return profiles
+
+
+async def _messages_to_read(session: AsyncSession, messages: list[ChatMessage]) -> list[ChatMessageRead]:
+    profiles = await _sender_profiles(session, messages)
+    result = []
+    for message in messages:
+        name, avatar_url = profiles.get(message.sender_id, (None, None))
+        result.append(_msg_to_read(message, sender_name=name, sender_avatar_url=avatar_url))
+    return result
 
 
 async def upload_chat_file(file: UploadFile) -> tuple[str, str, int, str]:
@@ -172,7 +226,7 @@ async def get_messages(
 
     q = q.order_by(ChatMessage.created_at.desc()).limit(limit)
     rows = (await session.execute(q)).scalars().all()
-    return [_msg_to_read(m) for m in reversed(rows)]
+    return await _messages_to_read(session, list(reversed(rows)))
 
 
 async def send_message(
@@ -218,7 +272,7 @@ async def send_message(
 
     try:
         logger.info("chat_message_sent", room_id=room_id, sender_type=sender_type)
-        return _msg_to_read(msg)
+        return (await _messages_to_read(session, [msg]))[0]
     except Exception:
         if attachment_s3_key:
             await delete_file_async(attachment_s3_key)
@@ -262,8 +316,6 @@ async def list_admin_rooms(
     from datetime import UTC
     from datetime import datetime as dt
 
-    from app.models.partner import Partner
-
     q = select(ChatRoom).where(ChatRoom.type == room_type)
     rooms = list((await session.execute(q)).scalars().all())
 
@@ -272,6 +324,15 @@ async def list_admin_rooms(
     if partner_ids:
         p_rows = (await session.execute(select(Partner).where(Partner.id.in_(partner_ids)))).scalars().all()
         partners = {str(p.id): p for p in p_rows}
+
+    # Аватары партнёров пачкой — один запрос на список комнат.
+    partner_user_ids = {p.user_id for p in partners.values()}
+    partner_avatars: dict = {}
+    if partner_user_ids:
+        avatar_rows = (
+            await session.execute(select(User.id, User.avatar_key).where(User.id.in_(partner_user_ids)))
+        ).all()
+        partner_avatars = {row.id: build_avatar_url(row.avatar_key) for row in avatar_rows}
 
     if search:
         pattern = search.lower()
@@ -339,6 +400,7 @@ async def list_admin_rooms(
                 last_message_at=lm[1] if lm else None,
                 unread_count=unreads.get(rid, 0),
                 partner_name=p.company_name if p else "Партнёр",
+                partner_avatar_url=partner_avatars.get(p.user_id) if p else None,
             )
         )
 
@@ -369,7 +431,7 @@ async def get_admin_messages(
 
     q = q.order_by(ChatMessage.created_at.desc()).limit(limit)
     rows = (await session.execute(q)).scalars().all()
-    return [_msg_to_read(m) for m in reversed(rows)]
+    return await _messages_to_read(session, list(reversed(rows)))
 
 
 async def get_admin_message_events(

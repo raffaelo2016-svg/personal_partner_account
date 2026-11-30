@@ -29,7 +29,21 @@ class User(Base, TimestampMixin):
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     password_changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
 
-    partner: Mapped[Partner | None] = relationship("Partner", back_populates="user", uselist=False)
+    # Персонализация: аватар и блок «Обо мне» (этап 1).
+    avatar_key: Mapped[str | None] = mapped_column(String(500), default=None)
+    position: Mapped[str | None] = mapped_column(String(120), default=None)
+    phone: Mapped[str | None] = mapped_column(String(30), default=None)
+    bio: Mapped[str | None] = mapped_column(String(500), default=None)
+    working_hours: Mapped[str | None] = mapped_column(String(120), default=None)
+    telegram: Mapped[str | None] = mapped_column(String(120), default=None)
+    whatsapp: Mapped[str | None] = mapped_column(String(30), default=None)
+
+    partner: Mapped[Partner | None] = relationship(
+        "Partner",
+        back_populates="user",
+        uselist=False,
+        foreign_keys="Partner.user_id",
+    )
 
     @property
     def is_super_admin(self) -> bool:

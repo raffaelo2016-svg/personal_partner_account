@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Navigate } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import {
   Ban,
   Check,
@@ -14,6 +14,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -67,6 +68,8 @@ const ACTION_LABELS: Record<string, string> = {
   agent_status_changed: 'Статус агента',
   partner_linked_to_agent: 'Закрепление за агентом',
   partner_agent_reassigned: 'Смена агента у партнёра',
+  partner_manager_assigned: 'Закрепление за администратором',
+  partner_manager_unassigned: 'Открепление от администратора',
   token_refresh: 'Обновление сессии',
   logout: 'Выход',
   user_blocked: 'Блокировка',
@@ -460,13 +463,17 @@ export default function AdminAdmins() {
                     ) : (
                       <div>
                         <div className="flex items-center gap-1.5">
-                          <span
+                          <Link
+                            to={`/admin/admins/${admin.id}`}
+                            title="Открыть карточку администратора"
                             className={
-                              admin.full_name?.trim() ? 'font-medium text-gray-900' : 'text-gray-400'
+                              admin.full_name?.trim()
+                                ? 'font-medium text-gray-900 hover:text-blue-600'
+                                : 'text-gray-400 hover:text-blue-600'
                             }
                           >
                             {admin.full_name?.trim() || 'ФИО не заполнено'}
-                          </span>
+                          </Link>
                           <button
                             onClick={() => startNameEdit(admin)}
                             title="Указать ФИО"
@@ -510,6 +517,14 @@ export default function AdminAdmins() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
+                      <Link
+                        to={`/admin/admins/${admin.id}`}
+                        title="Карточка и партнёры"
+                        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50"
+                      >
+                        <Users className="w-4 h-4" />
+                        Партнёры
+                      </Link>
                       <button
                         onClick={() => handleResetPassword(admin)}
                         title="Сбросить пароль"

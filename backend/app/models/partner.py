@@ -60,6 +60,15 @@ class Partner(Base, TimestampMixin, SoftDeleteMixin):
     )
     agent_linked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
 
+    # Персональный администратор: один админ на партнёра, назначает только super_admin.
+    manager_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True
+    )
+    manager_assigned_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    manager_assigned_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), default=None
+    )
+
     # Bitrix24 is an operational projection. Cabinet requisites remain authoritative.
     bitrix_sync_status: Mapped[str] = mapped_column(String(20), default="not_scheduled")
     bitrix_sync_error_code: Mapped[str | None] = mapped_column(String(100), default=None)
@@ -72,10 +81,12 @@ class Partner(Base, TimestampMixin, SoftDeleteMixin):
     bitrix_sync_requested_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     bitrix_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
 
-    user: Mapped[User] = relationship("User", back_populates="partner")
+    user: Mapped[User] = relationship("User", back_populates="partner", foreign_keys=[user_id])
     clients: Mapped[list[Client]] = relationship("Client", back_populates="partner")
 
     agent: Mapped[Agent | None] = relationship("Agent", back_populates="partners")
+
+    manager: Mapped[User | None] = relationship("User", foreign_keys=[manager_user_id])
 
     def __repr__(self) -> str:
         return f"<Partner {self.company_name}>"

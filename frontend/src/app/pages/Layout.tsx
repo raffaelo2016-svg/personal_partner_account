@@ -12,6 +12,7 @@ import {
   Newspaper,
   FileText,
   Settings,
+  UserCircle,
   Menu,
   X,
 } from 'lucide-react';
@@ -19,27 +20,23 @@ import { useQuery } from '@tanstack/react-query';
 import logo from '@/assets/logo-color.svg';
 import SocialLinks from '../components/SocialLinks';
 import NotificationBell from '../components/NotificationBell';
+import Avatar from '../components/Avatar';
 import { useMe } from '../hooks/useAuth';
+import { useMyProfile } from '../hooks/useProfile';
 import { useAuthStore } from '../store/authStore';
 import { fetchPartnerUnreadCount } from '../api/chat';
 import { fetchNewsCount } from '../api/news';
-
-function sidebarBadgeLabel(companyName: string | null | undefined): string {
-  const t = companyName?.trim();
-  if (!t) return 'ЮК';
-  return t.slice(0, 2).toUpperCase();
-}
 
 export default function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
   const logout = useAuthStore((s) => s.logout);
   const { data: me } = useMe();
+  const { data: profile } = useMyProfile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const companyTitle =
     me?.company_name?.trim() || me?.email || (me ? 'Партнёр' : '…');
-  const badgeText = sidebarBadgeLabel(me?.company_name || me?.email);
 
   const { data: chatUnreadCount = 0 } = useQuery({
     queryKey: ['partnerUnreadCount'],
@@ -63,6 +60,7 @@ export default function Layout() {
     { name: 'Чат', href: '/dashboard/chat', icon: MessageSquare, color: 'text-teal-600', bgColor: 'bg-teal-50', badge: chatUnreadCount },
     { name: 'Новости', href: '/dashboard/news', icon: Newspaper, color: 'text-blue-600', bgColor: 'bg-blue-50', badge: newsUnreadCount },
     { name: 'Обучение', href: '/dashboard/training', icon: GraduationCap, color: 'text-indigo-600', bgColor: 'bg-indigo-50' },
+    { name: 'Профиль', href: '/dashboard/profile', icon: UserCircle, color: 'text-slate-600', bgColor: 'bg-slate-100' },
     { name: 'Настройки', href: '/dashboard/settings', icon: Settings, color: 'text-gray-600', bgColor: 'bg-gray-100' },
   ];
 
@@ -129,14 +127,19 @@ export default function Layout() {
           onClick={handleLogout}
           className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-gray-50 cursor-pointer transition-all group"
         >
-          <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center shrink-0">
-            <span className="text-sm font-semibold text-white leading-none">{badgeText}</span>
-          </div>
+          <Avatar
+            src={profile?.avatar_url}
+            name={profile?.full_name}
+            fallbackText={me?.company_name || me?.email}
+            size="md"
+          />
           <div className="flex-1 min-w-0 text-left">
             <p className="text-sm font-medium text-gray-900 truncate" title={companyTitle}>
               {companyTitle}
             </p>
-            <p className="text-xs text-gray-500 truncate">Партнёр</p>
+            <p className="text-xs text-gray-500 truncate">
+              {profile?.full_name?.trim() || 'Партнёр'}
+            </p>
           </div>
           <LogOut className="w-4 h-4 text-gray-400 group-hover:text-gray-600 transition-colors" />
         </button>

@@ -29,6 +29,8 @@ def _message_payload(msg: ChatMessageRead) -> dict:
         "room_id": msg.room_id,
         "sender_id": msg.sender_id,
         "sender_type": msg.sender_type,
+        "sender_name": msg.sender_name,
+        "sender_avatar_url": msg.sender_avatar_url,
         "text": msg.text,
         "delivery_status": msg.delivery_status,
         "bitrix_sync_status": msg.bitrix_sync_status,

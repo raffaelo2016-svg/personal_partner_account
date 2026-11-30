@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Outlet, Link, useNavigate, useLocation } from 'react-router';
-import { AlertTriangle, LayoutDashboard, Users, Settings, LogOut, Shield, ShieldCheck, Menu, X, CheckSquare, MessageSquare, CreditCard, Inbox, Newspaper, Handshake, Briefcase } from 'lucide-react';
+import { AlertTriangle, LayoutDashboard, Users, Settings, LogOut, ShieldCheck, Menu, X, CheckSquare, MessageSquare, CreditCard, Inbox, Newspaper, Handshake, Briefcase, UserCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import logo from '@/assets/logo-white.svg';
 import NotificationBell from '../components/NotificationBell';
+import Avatar from '../components/Avatar';
+import { useMyProfile } from '../hooks/useProfile';
 import { useAuthStore } from '../store/authStore';
 import { fetchAdminUnreadCount } from '../api/chat';
 import { fetchBitrixAttention } from '../api/bitrixAttention';
@@ -15,6 +17,7 @@ export default function AdminLayout() {
   const location = useLocation();
   const logout = useAuthStore((s) => s.logout);
   const currentUser = useAuthStore((s) => s.user);
+  const { data: profile } = useMyProfile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const { data: unreadCount = 0 } = useQuery({
@@ -66,6 +69,7 @@ export default function AdminLayout() {
     ...(currentUser?.role === 'super_admin'
       ? [{ icon: ShieldCheck, label: 'Админы', path: '/admin/admins' }]
       : []),
+    { icon: UserCircle, label: 'Профиль', path: '/admin/profile' },
     { icon: Settings, label: 'Настройки', path: '/admin/settings' },
   ];
 
@@ -82,12 +86,20 @@ export default function AdminLayout() {
 
       <div className="p-4 border-b border-slate-700">
         <div className="flex items-center gap-3">
-          <div className="bg-slate-700 p-2 rounded-lg">
-            <Shield className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="font-semibold">Администратор</h2>
-            <p className="text-xs text-slate-400">Панель управления</p>
+          <Avatar
+            src={profile?.avatar_url}
+            name={profile?.full_name}
+            fallbackText={currentUser?.email}
+            size="md"
+          />
+          <div className="min-w-0">
+            <h2 className="truncate font-semibold">
+              {profile?.full_name?.trim() || 'Администратор'}
+            </h2>
+            <p className="truncate text-xs text-slate-400">
+              {profile?.position?.trim() ||
+                (currentUser?.role === 'super_admin' ? 'Супер-админ' : 'Панель управления')}
+            </p>
           </div>
         </div>
       </div>

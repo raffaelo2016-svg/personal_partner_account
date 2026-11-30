@@ -1,6 +1,6 @@
 import { decodeChatText } from '@/app/utils/chatText';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Send, Search, User, Loader2, WifiOff, MessageSquare, Paperclip, FileText, Inbox, X, History, Trash2 } from 'lucide-react';
+import { Send, Search, Loader2, WifiOff, MessageSquare, Paperclip, FileText, Inbox, X, History, Trash2 } from 'lucide-react';
 import { Link } from 'react-router';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../api/chat';
 import { useWsChat } from '../hooks/useWsChat';
 import MessageStatus from '../components/ui/MessageStatus';
+import Avatar from '../components/Avatar';
 import { formatTime } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import { ALLOWED_FILE_EXTENSIONS, formatFileSize, FILE_SIZE_LIMITS_LABEL, partitionFiles } from '../utils/files';
@@ -259,9 +260,12 @@ export default function AdminChat() {
               translate="no"
               onClick={() => { setActiveRoomId(room.id); clearWsMessages(); isInitialLoad.current = true; }}
               className={`w-full p-4 flex items-center gap-3 border-b border-gray-100 hover:bg-gray-50 transition-colors ${activeRoomId === room.id ? 'bg-blue-50' : ''}`}>
-              <div className={`w-11 h-11 ${roomType === 'tech_support' ? 'bg-teal-600' : 'bg-blue-600'} rounded-full flex items-center justify-center flex-shrink-0`}>
-                <span className="text-white font-semibold text-sm">{(room.partner_name ?? 'П').slice(0, 2).toUpperCase()}</span>
-              </div>
+              <Avatar
+                src={room.partner_avatar_url}
+                name={room.partner_name}
+                fallbackText="П"
+                size="md"
+              />
               <div className="flex-1 text-left min-w-0">
                 <div className="flex items-center justify-between">
                   <p className="font-medium text-gray-900 truncate">{room.partner_name ?? 'Партнёр'}</p>
@@ -278,11 +282,14 @@ export default function AdminChat() {
         {activeRoom ? (
           <>
             <div className="bg-white border-b border-gray-200 p-4 flex items-center gap-3">
-              <div className={`w-10 h-10 ${roomType === 'tech_support' ? 'bg-teal-600' : 'bg-blue-600'} rounded-full flex items-center justify-center`}>
-                <span className="text-white font-semibold text-sm">{(activeRoom.partner_name ?? 'П').slice(0, 2).toUpperCase()}</span>
-              </div>
-              <div translate="no">
-                <h3 className="font-semibold text-gray-900">{activeRoom.partner_name ?? 'Партнёр'}</h3>
+              <Avatar
+                src={activeRoom.partner_avatar_url}
+                name={activeRoom.partner_name}
+                fallbackText="П"
+                size="md"
+              />
+              <div translate="no" className="min-w-0">
+                <h3 className="font-semibold text-gray-900 truncate">{activeRoom.partner_name ?? 'Партнёр'}</h3>
                 <p className="text-sm text-gray-500">{roomType === 'tech_support' ? 'Техническая поддержка' : 'Чат с партнёром'}</p>
               </div>
               {roomType === 'admin' && <button
@@ -333,8 +340,15 @@ export default function AdminChat() {
                     <div className="relative max-w-md group">
                       {!isAdmin && (
                         <div className="flex items-center gap-2 mb-1">
-                          <div className="w-6 h-6 bg-blue-100 rounded-full flex items-center justify-center"><User className="w-3.5 h-3.5 text-blue-600" /></div>
-                          <span className="text-xs text-gray-500">Партнёр</span>
+                          <Avatar
+                            src={msg.sender_avatar_url}
+                            name={msg.sender_name}
+                            fallbackText={activeRoom.partner_name}
+                            size="xs"
+                          />
+                          <span className="text-xs text-gray-500">
+                            {msg.sender_name?.trim() || activeRoom.partner_name || 'Партнёр'}
+                          </span>
                         </div>
                       )}
                       <div translate="no" className={`rounded-2xl px-4 py-3 ${isAdmin ? 'bg-slate-700 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>

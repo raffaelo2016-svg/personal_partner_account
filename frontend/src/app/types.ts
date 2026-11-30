@@ -38,6 +38,10 @@ export interface Partner {
   status: PartnerStatus;
   agent_id?: string | null;
   agent_name?: string | null;
+  /** Персональный администратор партнёра (этап персонализации). */
+  manager_id?: string | null;
+  manager_name?: string | null;
+  manager_avatar_url?: string | null;
   created_at: string;
   updated_at: string;
   bitrix_sync_status: 'not_scheduled' | 'pending' | 'processing' | 'synced' | 'failed' | 'conflict';

@@ -8,6 +8,7 @@ export interface ChatRoomData {
   last_message?: string | null;
   unread_count: number;
   partner_name?: string | null;
+  partner_avatar_url?: string | null;
 }
 
 export interface ChatMessageData {
@@ -15,6 +16,8 @@ export interface ChatMessageData {
   room_id: string;
   sender_id?: string | null;
   sender_type: string;
+  sender_name?: string | null;
+  sender_avatar_url?: string | null;
   text: string;
   delivery_status: 'sent' | 'delivered' | 'read' | 'failed';
   bitrix_sync_status: 'not_scheduled' | 'pending' | 'processing' | 'synced' | 'failed';

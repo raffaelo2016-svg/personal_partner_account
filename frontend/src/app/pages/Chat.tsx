@@ -11,7 +11,9 @@ import {
   ChatRoomData,
 } from '../api/chat';
 import { useWsChat } from '../hooks/useWsChat';
+import { useMyManager } from '../hooks/useProfile';
 import MessageStatus from '../components/ui/MessageStatus';
+import Avatar from '../components/Avatar';
 import { formatTime } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import { ALLOWED_FILE_EXTENSIONS, formatFileSize, FILE_SIZE_LIMITS_LABEL, partitionFiles } from '../utils/files';
@@ -32,6 +34,7 @@ function isActiveRoom(room: ChatRoomData): boolean {
 
 export default function Chat() {
   const tz = useTimezone();
+  const { data: manager } = useMyManager();
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -188,6 +191,8 @@ export default function Chat() {
   const activeConfig = activeRoom ? (ROOM_TYPE_CONFIG[activeRoom.type] ?? ROOM_TYPE_CONFIG.admin) : ROOM_TYPE_CONFIG.admin;
   const ActiveIcon = activeConfig.icon;
   const isCurrentRoomActive = activeRoom ? isActiveRoom(activeRoom) : false;
+  const activeManager = activeRoom?.type === 'admin' ? manager : null;
+  const activeRoomTitle = activeManager?.full_name?.trim() || activeConfig.name;
 
   return (
     <div className="h-[calc(100vh-53px)] flex">
@@ -206,6 +211,13 @@ export default function Chat() {
           {(rooms ?? []).filter(isActiveRoom).map((room) => {
             const cfg = ROOM_TYPE_CONFIG[room.type] ?? ROOM_TYPE_CONFIG.admin;
             const Icon = cfg.icon;
+            const isManagerRoom = room.type === 'admin' && !!manager;
+            const roomTitle =
+              room.type === 'admin' ? (manager?.full_name?.trim() || cfg.name) : cfg.name;
+            const roomDescription =
+              room.type === 'admin' && manager
+                ? manager.position?.trim() || 'Персональный администратор'
+                : cfg.description;
             return (
               <button
                 key={room.id}
@@ -215,15 +227,29 @@ export default function Chat() {
                   activeRoomId === room.id ? 'bg-blue-50 hover:bg-blue-50' : 'hover:bg-gray-50'
                 }`}
               >
-                <div className={`w-12 h-12 ${cfg.color} rounded-full flex items-center justify-center flex-shrink-0`}>
-                  <Icon className="w-6 h-6 text-white" />
-                </div>
-                <div className="flex-1 text-left">
-                  <div className="flex items-center justify-between">
-                    <p className="font-medium text-gray-900">{cfg.name}</p>
-                    {room.unread_count > 0 && <span className="bg-blue-600 text-white text-xs rounded-full px-2 py-0.5">{room.unread_count}</span>}
+                {isManagerRoom ? (
+                  <Avatar
+                    src={manager?.avatar_url}
+                    name={manager?.full_name}
+                    fallbackText="А"
+                    size="md"
+                  />
+                ) : (
+                  <div className={`w-10 h-10 ${cfg.color} rounded-full flex items-center justify-center flex-shrink-0`}>
+                    <Icon className="w-5 h-5 text-white" />
                   </div>
-                  <p className="text-sm truncate text-gray-500">{decodeChatText(room.last_message ?? cfg.description)}</p>
+                )}
+                <div className="flex-1 min-w-0 text-left">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-medium text-gray-900 truncate">{roomTitle}</p>
+                    {room.unread_count > 0 && <span className="bg-blue-600 text-white text-xs rounded-full px-2 py-0.5 flex-shrink-0">{room.unread_count}</span>}
+                  </div>
+                  {isManagerRoom && manager?.position?.trim() && (
+                    <p className="text-xs text-blue-700 truncate">{manager.position}</p>
+                  )}
+                  <p className="text-sm truncate text-gray-500">
+                    {decodeChatText(room.last_message ?? roomDescription)}
+                  </p>
                 </div>
               </button>
             );
@@ -233,12 +259,28 @@ export default function Chat() {
 
       <div className="flex-1 flex flex-col bg-gray-50">
         <div className="bg-white border-b border-gray-200 p-4 flex items-center gap-3">
-          <div className={`w-10 h-10 ${isCurrentRoomActive ? activeConfig.color : 'bg-gray-300'} rounded-full flex items-center justify-center`}>
-            <ActiveIcon className="w-5 h-5 text-white" />
-          </div>
-          <div translate="no">
-            <h3 className="font-semibold text-gray-900">{activeConfig.name}</h3>
-            <p className="text-sm text-gray-600">{activeConfig.description}</p>
+          {activeManager ? (
+            <Avatar
+              src={activeManager.avatar_url}
+              name={activeManager.full_name}
+              fallbackText="А"
+              size="md"
+            />
+          ) : (
+            <div className={`w-10 h-10 ${isCurrentRoomActive ? activeConfig.color : 'bg-gray-300'} rounded-full flex items-center justify-center`}>
+              <ActiveIcon className="w-5 h-5 text-white" />
+            </div>
+          )}
+          <div translate="no" className="min-w-0">
+            <h3 className="font-semibold text-gray-900 truncate">{activeRoomTitle}</h3>
+            <p className="text-sm text-gray-600 truncate">
+              {activeManager
+                ? activeManager.position?.trim() || 'Персональный администратор'
+                : activeConfig.description}
+            </p>
+            {activeManager?.working_hours?.trim() && (
+              <p className="text-xs text-gray-500 mt-0.5">Работает: {activeManager.working_hours}</p>
+            )}
           </div>
         </div>
 
@@ -263,7 +305,16 @@ export default function Chat() {
               );
             }
             return (
-              <div key={msg.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+              <div key={msg.id} className={`flex items-start gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}>
+                {!isUser && (
+                  <Avatar
+                    src={msg.sender_avatar_url}
+                    name={msg.sender_name}
+                    fallbackText={activeRoom?.type === 'admin' ? manager?.full_name : activeConfig.name}
+                    size="sm"
+                    className="mt-1"
+                  />
+                )}
                 <div className="max-w-md">
                   <div translate="no" className={`rounded-2xl px-4 py-3 ${isUser ? 'bg-blue-600 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>
                     {msg.text ? <p>{decodeChatText(msg.text)}</p> : null}

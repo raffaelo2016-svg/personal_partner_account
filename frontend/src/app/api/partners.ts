@@ -83,6 +83,24 @@ export async function fetchPartner(id: string): Promise<Partner> {
   return data;
 }
 
+/**
+ * Все партнёры для выпадающего списка назначения администратора.
+ * Бэкенд отдаёт максимум 100 за страницу, поэтому идём по страницам.
+ */
+export async function fetchAllPartners(): Promise<Partner[]> {
+  const collected: Partner[] = [];
+  const maxPages = 20;
+  let page = 1;
+  let pages = 1;
+  do {
+    const data = await fetchPartners({ page, page_size: 100 });
+    collected.push(...data.items);
+    pages = data.pages;
+    page += 1;
+  } while (page <= pages && page <= maxPages);
+  return collected;
+}
+
 export async function createPartner(payload: PartnerCreate): Promise<Partner> {
   const { data } = await apiClient.post<Partner>('/admin/partners', payload);
   return data;
