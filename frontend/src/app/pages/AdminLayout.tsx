@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Outlet, Link, useNavigate, useLocation } from 'react-router';
-import { AlertTriangle, LayoutDashboard, Users, Settings, LogOut, Shield, ShieldCheck, Menu, X, CheckSquare, MessageSquare, CreditCard, Inbox, Newspaper, Handshake, Briefcase, ListChecks } from 'lucide-react';
+import { AlertTriangle, LayoutDashboard, Users, Settings, LogOut, Shield, ShieldCheck, Menu, X, CheckSquare, MessageSquare, CreditCard, Inbox, Newspaper, Handshake, Briefcase } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import logo from '@/assets/logo-white.svg';
 import NotificationBell from '../components/NotificationBell';
@@ -49,7 +49,6 @@ export default function AdminLayout() {
   const menuItems = [
     { icon: LayoutDashboard, label: 'Дашборд', path: '/admin' },
     { icon: Briefcase, label: 'Дела', path: '/admin/cases', exact: true },
-    { icon: ListChecks, label: 'Список дел', path: '/admin/cases/list' },
     {
       icon: Users,
       label: 'Партнеры',
@@ -72,7 +71,6 @@ export default function AdminLayout() {
 
   const isActive = (path: string) => {
     if (path === '/admin') return location.pathname === '/admin';
-    if (path === '/admin/cases') return location.pathname === '/admin/cases';
     return location.pathname.startsWith(path);
   };
 
