@@ -47,6 +47,12 @@ class ClientUpdate(BaseModel):
     court_procedure_date: date | None = None
 
 
+class ClientVerificationRead(BaseModel):
+    checked_at: datetime
+    checked_by_name: str | None = None
+    comment: str | None = None
+
+
 class ClientRead(BaseModel):
     id: str
     partner_id: str
@@ -77,6 +83,7 @@ class ClientRead(BaseModel):
     bitrix_deal_id: str | None = None
     bitrix_sync_requested_at: datetime | None = None
     bitrix_synced_at: datetime | None = None
+    verification: ClientVerificationRead | None = None
     created_at: datetime
     updated_at: datetime
 

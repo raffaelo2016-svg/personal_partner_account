@@ -45,10 +45,11 @@ import DateInput from '../components/ui/DateInput';
 import { formatDateShort, todayInMoscow } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 
-type PeriodKey = 'month' | 'quarter' | 'year' | 'custom';
+type PeriodKey = 'today' | 'month' | 'quarter' | 'year' | 'custom';
 type Tone = 'blue' | 'violet' | 'green' | 'amber' | 'red' | 'slate';
 
 const PERIODS: { key: PeriodKey; label: string }[] = [
+  { key: 'today', label: 'Сегодня' },
   { key: 'month', label: 'Месяц' },
   { key: 'quarter', label: 'Квартал' },
   { key: 'year', label: 'Год' },
@@ -83,6 +84,11 @@ function getPeriodRange(
 
   if (period === 'custom') {
     return customFrom && customTo ? { date_from: customFrom, date_to: customTo } : {};
+  }
+
+  if (period === 'today') {
+    const isoToday = toIsoDate(today);
+    return { date_from: isoToday, date_to: isoToday };
   }
 
   const start = new Date(today);

@@ -415,6 +415,7 @@ async def update_admin(
     role: str | None = None,
     is_active: bool | None = None,
     full_name: str | None = None,
+    can_verify_clients: bool | None = None,
     ip: str | None = None,
     user_agent: str | None = None,
 ) -> User:
@@ -433,6 +434,7 @@ async def update_admin(
         full_name is not None
         and role is None
         and is_active is None
+        and can_verify_clients is None
         and actor.role != "super_admin"
         and str(target.id) == str(actor.id)
     )
@@ -463,6 +465,12 @@ async def update_admin(
     if is_active is not None and is_active != target.is_active:
         changed["is_active"] = {"from": target.is_active, "to": is_active}
         target.is_active = is_active
+    if can_verify_clients is not None and can_verify_clients != target.can_verify_clients:
+        changed["can_verify_clients"] = {
+            "from": target.can_verify_clients,
+            "to": can_verify_clients,
+        }
+        target.can_verify_clients = can_verify_clients
 
     await session.flush()
 
@@ -473,6 +481,8 @@ async def update_admin(
             action = "user_unblocked"
         elif "role" in changed:
             action = "user_role_changed"
+        elif "can_verify_clients" in changed:
+            action = "user_permissions_changed"
         else:
             action = "user_profile_changed"
         audit_log(

@@ -23,6 +23,7 @@ import {
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdminClient, useRetryAdminClientBitrix, useUpdateAdminClient } from '@/app/hooks/useClients';
+import { useMe } from '@/app/hooks/useAuth';
 import { useClientTaskFiles } from '../hooks/useTasks';
 import { taskFileUrl } from '../api/tasks';
 import { formatDate, formatDateShort } from '@/app/utils/formatDate';
@@ -42,6 +43,7 @@ import CustomSelect from '../components/ui/CustomSelect';
 import DateInput from '../components/ui/DateInput';
 import BitrixSyncStatus from '../components/BitrixSyncStatus';
 import DocumentDeleteButton from '../components/DocumentDeleteButton';
+import ClientVerificationBlock from '../components/ClientVerificationBlock';
 import {
   CLIENT_STATUSES,
   STATUS_LABELS,
@@ -101,6 +103,8 @@ export default function AdminDebtorDetails() {
   const tz = useTimezone();
   const { id } = useParams();
   const { data: client, isLoading } = useAdminClient(id!);
+  const { data: me } = useMe();
+  const canVerify = me?.role === 'super_admin' || !!me?.can_verify_clients;
   const updateClient = useUpdateAdminClient();
   const retryClientBitrix = useRetryAdminClientBitrix();
   const queryClient = useQueryClient();
@@ -229,6 +233,8 @@ export default function AdminDebtorDetails() {
           </div>
         </div>
       </div>
+
+      <ClientVerificationBlock client={client} canVerify={canVerify} />
 
       {/* Quick Info */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

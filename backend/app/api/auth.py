@@ -163,7 +163,13 @@ async def login(
     logger.info("login_success", user_id=str(user.id), role=user.role, ip=ip)
     return TokenResponse(
         access_token=access_token,
-        user=UserRead(id=str(user.id), email=user.email, login=user.login, role=user.role),
+        user=UserRead(
+            id=str(user.id),
+            email=user.email,
+            login=user.login,
+            role=user.role,
+            can_verify_clients=user.can_verify_clients,
+        ),
     )
 
 
@@ -252,7 +258,13 @@ async def register_by_invite(
     )
     return TokenResponse(
         access_token=access_token,
-        user=UserRead(id=str(user.id), email=user.email, login=user.login, role=user.role),
+        user=UserRead(
+            id=str(user.id),
+            email=user.email,
+            login=user.login,
+            role=user.role,
+            can_verify_clients=user.can_verify_clients,
+        ),
     )
 
 
@@ -310,7 +322,13 @@ async def register_agent(
     logger.info("agent_registered", agent_id=str(agent.id), user_id=str(user.id))
     return TokenResponse(
         access_token=access_token,
-        user=UserRead(id=str(user.id), email=user.email, login=user.login, role=user.role),
+        user=UserRead(
+            id=str(user.id),
+            email=user.email,
+            login=user.login,
+            role=user.role,
+            can_verify_clients=user.can_verify_clients,
+        ),
     )
 
 
@@ -424,7 +442,12 @@ async def register(
 
     return RegisterResponse(
         message="Registration successful. Awaiting admin approval.",
-        user=UserRead(id=str(user.id), email=user.email, role=user.role),
+        user=UserRead(
+            id=str(user.id),
+            email=user.email,
+            role=user.role,
+            can_verify_clients=user.can_verify_clients,
+        ),
     )
 
 
@@ -443,6 +466,7 @@ async def _me_read(user: User, db: AsyncSession) -> UserRead:
         full_name=user.full_name,
         role=user.role,
         company_name=company_name,
+        can_verify_clients=user.can_verify_clients,
     )
 
 

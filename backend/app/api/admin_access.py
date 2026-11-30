@@ -48,6 +48,7 @@ def _admin_read(user: User) -> AdminRead:
         last_login_at=user.last_login_at,
         created_at=user.created_at,
         is_legacy_shared=user.is_legacy_shared,
+        can_verify_clients=user.can_verify_clients,
     )
 
 
@@ -147,6 +148,7 @@ async def update_admin(
         role=body.role,
         is_active=body.is_active,
         full_name=body.full_name,
+        can_verify_clients=body.can_verify_clients,
         ip=ip,
         user_agent=ua,
     )

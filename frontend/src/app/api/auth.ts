@@ -14,6 +14,7 @@ export interface AuthUserResponse {
   role: 'partner' | 'admin' | 'super_admin' | 'agent';
   login?: string | null;
   company_name?: string | null;
+  can_verify_clients?: boolean;
 }
 
 export interface TokenResponse {
