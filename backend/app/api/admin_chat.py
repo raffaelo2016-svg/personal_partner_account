@@ -28,11 +28,14 @@ from app.services.chat_service import (
     delete_message,
     get_admin_message_events,
     get_admin_messages,
-    get_total_unread_for_admin,
     list_admin_rooms,
     mark_messages_read,
     send_message,
     upload_chat_file,
+)
+from app.services.notification_service import (
+    count_unread_chat_notifications,
+    mark_chat_room_notifications_read,
 )
 from app.services.s3_service import delete_file_async
 
@@ -66,9 +69,14 @@ async def admin_chat_rooms(
     search: str | None = Query(None, max_length=100),  # noqa: B008
     room_type: Literal["admin", "tech_support"] = Query("admin"),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
-    _current_user: User = Depends(require_role("admin")),  # noqa: B008
+    current_user: User = Depends(require_role("admin")),  # noqa: B008
 ):
-    rooms = await list_admin_rooms(db, search=search, room_type=room_type)
+    rooms = await list_admin_rooms(
+        db,
+        search=search,
+        room_type=room_type,
+        viewer_id=str(current_user.id),
+    )
     await db.commit()
     return rooms
 
@@ -76,9 +84,9 @@ async def admin_chat_rooms(
 @router.get("/unread-count")
 async def admin_unread_count(
     db: AsyncSession = Depends(get_db),  # noqa: B008
-    _current_user: User = Depends(require_role("admin")),  # noqa: B008
+    current_user: User = Depends(require_role("admin")),  # noqa: B008
 ):
-    count = await get_total_unread_for_admin(db)
+    count = await count_unread_chat_notifications(db, str(current_user.id))
     return {"unread_count": count}
 
 
@@ -98,6 +106,8 @@ async def admin_room_messages(
         viewer_id=str(_current_user.id),
     )
     count = await mark_messages_read(db, room_id, reader_role="admin")
+    # Открытие комнаты гасит и адресное уведомление этого админа (этап 4).
+    await mark_chat_room_notifications_read(db, str(_current_user.id), room_id)
     if count:
         await broadcast_messages_read(room_id, exclude_user_id=str(_current_user.id))
     await db.commit()

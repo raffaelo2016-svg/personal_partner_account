@@ -1,0 +1,57 @@
+# Personalization — stage 4 (addressed chat notifications) contract
+
+Worktree: `/Users/anastasia/Desktop/Кабинет/work/real-cabinet-personalization`
+Branch: `feature/personalization` (`d1d89f9`, `44d1baa`, `1fe211e`).
+Do NOT deploy, push, commit, switch branches, or touch `.env` / `docs/news/`.
+**Do not change `backend/app/integrations/bitrix24/`.** Notifications are cabinet-only.
+
+## Decision
+Messages stay visible to all admins (soft routing). Only the **assigned** admin gets a bell
+notification and a chat unread badge. If no admin is assigned, notifications go to all admins
+(current behaviour). Super-admin can reassign at any time.
+
+## Data model
+`notifications` add:
+- `chat_room_id` uuid nullable FK `chat_rooms.id` ON DELETE CASCADE, indexed.
+
+No per-admin read table: a chat notification per user/room is the unread marker.
+
+Alembic migration down_revision = `c8d3e5f7a901`.
+
+## Backend behaviour
+1. When a partner sends a message into an `admin` room (`sender_type="user"`), in the same
+   transaction create or refresh one **unread** notification for the assigned admin
+   (`partners.manager_user_id`); if none, for every `admin`/`super_admin`.
+   - type `chat_message`, title `Новое сообщение от <company_name>`,
+     message = short text/preview, link `/admin/chat?room=<room_id>`, `chat_room_id=room_id`.
+   - Deduplicate: an existing unread `chat_message` notification for the same user+room is
+     updated (message/title) instead of creating a new row.
+   - Do not notify the sender. No Bitrix calls.
+2. `GET /admin/chat/unread-count` for the current admin = count of unread `chat_message`
+   notifications of this user (not all unread messages in the DB).
+3. `GET /admin/chat/rooms`: `unread_count` per room = unread `chat_message` notifications of the
+   current admin for that room; other rooms 0. Needs `viewer_id` passed from the API.
+4. Opening an admin room marks its `chat_message` notifications for the current admin as read.
+   The existing global `delivery_status` read update stays (partner delivery ticks depend on it).
+5. Assignment change (`partner_manager_service.assign_partners` / detach): optional notification
+   for the new admin `Вам закреплены партнёры` with link `/admin/partners`; do not spam old admin.
+6. No changes to partner-side unread/notification behaviour.
+
+## Frontend
+- `pages/AdminChat.tsx`: if the URL has `?room=<id>`, select that room after rooms load
+  (bell notification link). Keep current selection logic otherwise.
+- `NotificationBell` link already navigates; no redesign needed.
+- Room list/badge numbers come from the API; verify no client-side recomputation overrides them.
+
+## Tests
+- partner message -> notification only for manager; no manager -> all admins; other admin gets none.
+- dedup: second message same room keeps one unread row and updates text.
+- unread-count and room list per viewer; other admin sees 0.
+- opening room marks notifications read (per admin, other admin unaffected).
+- assignment notification (if implemented) and no Bitrix imports.
+- Existing partner delivery_status behaviour unchanged.
+
+## DoD
+- ruff/format clean; new tests pass on a fresh DB.
+- `npm run typecheck`, `npm run build`, `npm test` pass.
+- No Bitrix changes, no commit.

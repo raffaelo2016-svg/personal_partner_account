@@ -1,7 +1,7 @@
 import { renderChatText } from '@/app/utils/chatText';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Send, Search, Loader2, WifiOff, MessageSquare, Paperclip, FileText, Inbox, X, History, Trash2 } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   fetchAdminChatRooms,
@@ -43,7 +43,12 @@ export default function AdminChat() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messageInputRef = useRef<HTMLInputElement>(null);
   const isInitialLoad = useRef(true);
+  /** Ключ навигации, для которого уже применён deep link `?room=`. */
+  const deepLinkNavigationRef = useRef<string | null>(null);
   const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const requestedRoomId = searchParams.get('room');
 
   const { wsMessages, wsConnected, typingUsers, sendTyping, clearWsMessages, applyReactionUpdate } = useWsChat(activeRoomId, {
     roomsQueryKey: ['adminChatRooms'],
@@ -116,8 +121,26 @@ export default function AdminChat() {
   };
 
   useEffect(() => {
-    if (rooms && rooms.length > 0 && !activeRoomId) setActiveRoomId(rooms[0].id);
-  }, [rooms, activeRoomId]);
+    if (!rooms || rooms.length === 0) return;
+    // Ссылка из уведомления: после загрузки списка открываем `?room=<id>`, если
+    // такая комната есть. Ключ навигации нужен, чтобы повторный клик по
+    // уведомлению с тем же самым URL тоже переключал комнату.
+    const navigationChanged = deepLinkNavigationRef.current !== location.key;
+    deepLinkNavigationRef.current = location.key;
+    if (navigationChanged && requestedRoomId) {
+      const requestedRoom = rooms.find((room) => room.id === requestedRoomId);
+      if (requestedRoom) {
+        if (requestedRoom.id !== activeRoomId) {
+          setActiveRoomId(requestedRoom.id);
+          clearWsMessages();
+          isInitialLoad.current = true;
+        }
+        return;
+      }
+    }
+    // Без deep link или с неизвестной комнатой — прежнее поведение: первая комната.
+    if (!activeRoomId) setActiveRoomId(rooms[0].id);
+  }, [rooms, activeRoomId, requestedRoomId, location.key, clearWsMessages]);
 
   useEffect(() => { isInitialLoad.current = true; }, [activeRoomId]);
 

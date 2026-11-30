@@ -44,28 +44,21 @@ class TestAdminRooms:
         self, client: AsyncClient, admin_token, partner_with_rooms, partner2_with_rooms
     ):
         """Комнаты с непрочитанными — сверху."""
-        # Партнёр 2 отправляет сообщение (через admin-комнату)
         admin_rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(admin_token))).json()
-        # Отправим сообщение от партнёра 1 в его admin-комнату
+        # Сообщение от партнёра создаёт адресное уведомление (этап 4),
+        # поэтому комнату считаем непрочитанной именно по нему.
         partner1_admin_room = next((r for r in admin_rooms if r["partner_name"] == "Chat Co"), None)
-        if partner1_admin_room:
-            # Партнёр отправляет через WS или REST (юзаем сервис напрямую)
-            from app.models.chat import ChatMessage
-            from tests.conftest import async_session_test
+        assert partner1_admin_room is not None
+        sent = await client.post(
+            f"/api/v1/chat/rooms/{partner1_admin_room['id']}/messages",
+            json={"text": "Непрочитанное"},
+            headers=auth(partner_with_rooms),
+        )
+        assert sent.status_code == 201
 
-            async with async_session_test() as session:
-                msg = ChatMessage(
-                    room_id=partner1_admin_room["id"],
-                    sender_id=None,
-                    sender_type="user",
-                    text="Непрочитанное",
-                    delivery_status="sent",
-                )
-                session.add(msg)
-                await session.commit()
-
-            rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(admin_token))).json()
-            assert rooms[0]["unread_count"] > 0, "Первая комната должна иметь непрочитанные"
+        rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(admin_token))).json()
+        assert rooms[0]["id"] == partner1_admin_room["id"]
+        assert rooms[0]["unread_count"] > 0, "Первая комната должна иметь непрочитанные"
 
     async def test_non_admin_forbidden(self, client: AsyncClient, partner_with_rooms):
         """Партнёр не имеет доступа к admin/chat."""
@@ -145,16 +138,18 @@ class TestAdminMessages:
         assert data["sender_type"] == "admin"
 
     async def test_loading_messages_marks_read(self, client: AsyncClient, admin_token, partner_with_rooms):
-        """Загрузка сообщений всегда помечает прочитанными."""
+        """Загрузка сообщений помечает прочитанными и гасит уведомление."""
         room_id = await self._get_admin_room(client, admin_token, partner_with_rooms)
 
-        from app.models.chat import ChatMessage
-        from tests.conftest import async_session_test
+        sent = await client.post(
+            f"/api/v1/chat/rooms/{room_id}/messages",
+            json={"text": "Будет прочитано"},
+            headers=auth(partner_with_rooms),
+        )
+        assert sent.status_code == 201
 
-        async with async_session_test() as session:
-            msg = ChatMessage(room_id=room_id, sender_type="user", text="Будет прочитано", delivery_status="sent")
-            session.add(msg)
-            await session.commit()
+        rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(admin_token))).json()
+        assert next(r for r in rooms if r["id"] == room_id)["unread_count"] == 1
 
         await client.get(f"/api/v1/admin/chat/rooms/{room_id}/messages", headers=auth(admin_token))
 
@@ -163,29 +158,25 @@ class TestAdminMessages:
         assert room["unread_count"] == 0
 
     async def test_get_messages_with_mark_read(self, client: AsyncClient, admin_token, partner_with_rooms):
-        """mark_read=true помечает user-сообщения прочитанными."""
+        """Общий unread админа тоже обнуляется после открытия комнаты."""
         room_id = await self._get_admin_room(client, admin_token, partner_with_rooms)
 
-        from app.models.chat import ChatMessage
-        from tests.conftest import async_session_test
+        sent = await client.post(
+            f"/api/v1/chat/rooms/{room_id}/messages",
+            json={"text": "Будет прочитано"},
+            headers=auth(partner_with_rooms),
+        )
+        assert sent.status_code == 201
+        count = (await client.get("/api/v1/admin/chat/unread-count", headers=auth(admin_token))).json()
+        assert count["unread_count"] == 1
 
-        async with async_session_test() as session:
-            msg = ChatMessage(
-                room_id=room_id,
-                sender_type="user",
-                text="Будет прочитано",
-                delivery_status="sent",
-            )
-            session.add(msg)
-            await session.commit()
-
-        # Загружаем с mark_read=true (дефолт)
         await client.get(
             f"/api/v1/admin/chat/rooms/{room_id}/messages",
             headers=auth(admin_token),
         )
 
-        # unread_count должен стать 0
+        count = (await client.get("/api/v1/admin/chat/unread-count", headers=auth(admin_token))).json()
+        assert count["unread_count"] == 0
         rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(admin_token))).json()
         room = next(r for r in rooms if r["id"] == room_id)
         assert room["unread_count"] == 0
@@ -200,22 +191,16 @@ class TestAdminUnreadCount:
         assert resp.json()["unread_count"] == 0
 
     async def test_unread_increases_with_user_message(self, client: AsyncClient, admin_token, partner_with_rooms):
-        """Новое user-сообщение увеличивает общий unread."""
+        """Сообщение партнёра в admin-комнате увеличивает адресный unread."""
         rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(admin_token))).json()
         room_id = rooms[0]["id"]
 
-        from app.models.chat import ChatMessage
-        from tests.conftest import async_session_test
-
-        async with async_session_test() as session:
-            msg = ChatMessage(
-                room_id=room_id,
-                sender_type="user",
-                text="Новое",
-                delivery_status="sent",
-            )
-            session.add(msg)
-            await session.commit()
+        sent = await client.post(
+            f"/api/v1/chat/rooms/{room_id}/messages",
+            json={"text": "Новое"},
+            headers=auth(partner_with_rooms),
+        )
+        assert sent.status_code == 201
 
         resp = await client.get("/api/v1/admin/chat/unread-count", headers=auth(admin_token))
         assert resp.json()["unread_count"] >= 1

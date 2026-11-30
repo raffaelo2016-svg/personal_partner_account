@@ -1,3 +1,5 @@
+import uuid
+
 import structlog
 from fastapi import UploadFile
 from sqlalchemy import func, select
@@ -10,6 +12,7 @@ from app.models.user import User
 from app.schemas.chat import ChatMessageEventRead, ChatMessageRead, ChatReactionRead, ChatRoomRead
 from app.services.avatar_service import build_avatar_url
 from app.services.chat_reactions import reactions_for_messages
+from app.services.notification_service import unread_chat_counts_by_room, upsert_chat_notification
 from app.services.s3_service import delete_file_async, get_presigned_url, upload_file_async
 from app.validation.files import (
     ALLOWED_EXTENSIONS,
@@ -25,6 +28,7 @@ logger = structlog.get_logger()
 
 ROOM_TYPES = ["admin", "tech_support", "arbitration_manager", "assistant", "ai_assistant"]
 STAFF_ROOM_TYPES = {"admin", "tech_support"}
+ADMIN_ROLES = ("admin", "super_admin")
 CHAT_UPLOAD_MAX_SIZE_MB = MAX_FILE_SIZE_BYTES // (1024 * 1024)
 CHAT_ALLOWED_EXTENSIONS = ALLOWED_EXTENSIONS
 CHAT_ALLOWED_MIME_TYPES = ALLOWED_MIME_TYPES
@@ -69,6 +73,57 @@ def _last_message_text(text: str | None, attachment_filename: str | None) -> str
 
 def _squeeze(value: str | None) -> str | None:
     return " ".join((value or "").split()).strip() or None
+
+
+async def _admin_recipient_ids(session: AsyncSession, partner: Partner | None) -> list[uuid.UUID]:
+    """Кому адресовать уведомление о сообщении партнёра в admin-комнате.
+
+    Сначала персональный администратор партнёра. Если он не назначен,
+    неактивен или больше не администратор — все действующие админы.
+    """
+    if partner is not None and partner.manager_user_id is not None:
+        manager = await session.get(User, partner.manager_user_id)
+        if manager is not None and manager.is_active and manager.role in ADMIN_ROLES:
+            return [manager.id]
+
+    rows = await session.execute(select(User.id).where(User.role.in_(ADMIN_ROLES), User.is_active.is_(True)))
+    return list(rows.scalars().all())
+
+
+def _chat_notification_preview(message: ChatMessage) -> str:
+    preview = _squeeze(_last_message_text(message.text, message.attachment_filename)) or "Новое сообщение"
+    if len(preview) > 160:
+        preview = preview[:159].rstrip() + "…"
+    return preview
+
+
+async def _notify_admins_about_partner_message(
+    session: AsyncSession,
+    room: ChatRoom,
+    message: ChatMessage,
+) -> None:
+    """Одно непрочитанное уведомление на адресата, без писем в Bitrix."""
+    partner = await session.get(Partner, room.partner_id)
+    recipients = await _admin_recipient_ids(session, partner)
+    if not recipients:
+        return
+
+    company = _squeeze(partner.company_name) if partner is not None else None
+    title = f"Новое сообщение от {company}" if company else "Новое сообщение от партнёра"
+    preview = _chat_notification_preview(message)
+    link = f"/admin/chat?room={room.id}"
+
+    for user_id in recipients:
+        if str(user_id) == str(message.sender_id):
+            continue
+        await upsert_chat_notification(
+            session,
+            user_id=str(user_id),
+            room_id=str(room.id),
+            title=title[:255],
+            message=preview,
+            link=link,
+        )
 
 
 async def _sender_profiles(session: AsyncSession, messages: list[ChatMessage]) -> dict:
@@ -286,6 +341,9 @@ async def send_message(
     session.add(msg)
     await session.flush()
 
+    if sender_type == "user" and room.type == "admin":
+        await _notify_admins_about_partner_message(session, room, msg)
+
     if sync_to_bitrix and room.type == "admin" and sender_type in {"user", "admin"}:
         from app.integrations.bitrix24.chat import schedule_chat_message
 
@@ -333,8 +391,15 @@ async def list_admin_rooms(
     *,
     search: str | None = None,
     room_type: str = "admin",
+    viewer_id: str | None = None,
 ) -> list[ChatRoomRead]:
-    """Чаты выбранного типа для панели администратора."""
+    """Чаты выбранного типа для панели администратора.
+
+    ``unread_count`` в admin-комнатах считается по уведомлениям текущего
+    зрителя (этап 4 персонализации): у разных админов он свой. В
+    tech_support уведомлений нет, поэтому там остаётся прежний счётчик
+    по статусу доставки — он общий для всех админов.
+    """
     from datetime import UTC
     from datetime import datetime as dt
 
@@ -394,18 +459,22 @@ async def list_admin_rooms(
         for r in (await session.execute(last_msgs_q)).all()
     }
 
-    # Один запрос: unread count per room
-    unread_q = (
-        select(ChatMessage.room_id, func.count().label("cnt"))
-        .where(
-            ChatMessage.room_id.in_(room_ids),
-            ChatMessage.sender_type == "user",
-            ChatMessage.delivery_status != "read",
-            ChatMessage.deleted_at.is_(None),
+    # Непрочитанное по комнатам: для admin-комнат — уведомления зрителя,
+    # для остальных — прежний счётчик по статусу доставки.
+    if room_type == "admin" and viewer_id is not None:
+        unreads = await unread_chat_counts_by_room(session, viewer_id, room_ids)
+    else:
+        unread_q = (
+            select(ChatMessage.room_id, func.count().label("cnt"))
+            .where(
+                ChatMessage.room_id.in_(room_ids),
+                ChatMessage.sender_type == "user",
+                ChatMessage.delivery_status != "read",
+                ChatMessage.deleted_at.is_(None),
+            )
+            .group_by(ChatMessage.room_id)
         )
-        .group_by(ChatMessage.room_id)
-    )
-    unreads = {str(r.room_id): r.cnt for r in (await session.execute(unread_q)).all()}
+        unreads = {str(r.room_id): r.cnt for r in (await session.execute(unread_q)).all()}
 
     result = []
     for room in rooms:
@@ -539,21 +608,6 @@ async def mark_messages_delivered(session: AsyncSession, message_ids: list[str])
     result = await session.execute(stmt)
     await session.flush()
     return result.rowcount
-
-
-async def get_total_unread_for_admin(session: AsyncSession) -> int:
-    q = (
-        select(func.count())
-        .select_from(ChatMessage)
-        .join(ChatRoom, ChatMessage.room_id == ChatRoom.id)
-        .where(
-            ChatRoom.type.in_(STAFF_ROOM_TYPES),
-            ChatMessage.sender_type == "user",
-            ChatMessage.delivery_status != "read",
-            ChatMessage.deleted_at.is_(None),
-        )
-    )
-    return (await session.execute(q)).scalar() or 0
 
 
 async def get_total_unread_for_partner(session: AsyncSession, partner_id: str) -> int:

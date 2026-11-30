@@ -23,6 +23,16 @@ class Notification(Base, TimestampMixin):
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     link: Mapped[str | None] = mapped_column(String(255), default=None)
 
+    # Персонализация, этап 4: адресное уведомление о сообщении в чате.
+    # Одна непрочитанная строка на пару «пользователь + комната» служит
+    # маркером непрочитанного, поэтому отдельная таблица не нужна.
+    chat_room_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("chat_rooms.id", ondelete="CASCADE"),
+        nullable=True,
+        default=None,
+        index=True,
+    )
+
     user: Mapped[User] = relationship("User")
 
     def __repr__(self) -> str:

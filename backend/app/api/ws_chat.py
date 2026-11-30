@@ -413,6 +413,11 @@ async def websocket_chat(ws: WebSocket):
 
                     reader_role = msg.get("reader_role", "partner")
                     count = await mark_messages_read(session, room_id, reader_role=reader_role)
+                    if reader_role == "admin":
+                        # Открытие комнаты админом гасит его адресное уведомление.
+                        from app.services.notification_service import mark_chat_room_notifications_read
+
+                        await mark_chat_room_notifications_read(session, user_id, room_id)
                     await session.commit()
                 if count:
                     targets = await get_room_participant_ids(room_id)

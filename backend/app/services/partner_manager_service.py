@@ -21,12 +21,14 @@ from app.models.user import User
 from app.schemas.partner_manager import AdminPartnersRead, ManagedPartnerRead, ManagerAdminRead
 from app.services.audit import audit_log
 from app.services.avatar_service import build_avatar_url
+from app.services.notification_service import create_notification
 
 logger = structlog.get_logger()
 
 MANAGER_ROLES = ("admin", "super_admin")
 ASSIGNED_ACTION = "partner_manager_assigned"
 UNASSIGNED_ACTION = "partner_manager_unassigned"
+ASSIGNED_NOTIFICATION_TYPE = "partner_assigned"
 
 
 def _clean(value: str | None) -> str | None:
@@ -107,6 +109,15 @@ def _admin_read(admin: User) -> ManagerAdminRead:
     )
 
 
+def _assigned_message(partner_names: list[str]) -> str:
+    names = [f"«{name}»" for name in partner_names]
+    if len(names) == 1:
+        return f"Партнёр {names[0]} закреплён за вами."
+    if len(names) <= 3:
+        return f"Закреплены партнёры: {', '.join(names)}."
+    return f"Закреплено партнёров: {len(names)}."
+
+
 async def get_admin_partners(session: AsyncSession, admin_id: str | uuid.UUID) -> AdminPartnersRead:
     admin = await get_manager_or_404(session, admin_id)
     return AdminPartnersRead(
@@ -155,6 +166,7 @@ async def assign_partners(
 
     now = datetime.now(UTC)
     changed = 0
+    assigned_names: list[str] = []
     for partner_id in wanted:
         partner = partners[partner_id]
         if partner.manager_user_id == admin.id:
@@ -165,6 +177,7 @@ async def assign_partners(
         partner.manager_assigned_at = now
         partner.manager_assigned_by = actor.id
         changed += 1
+        assigned_names.append(partner.company_name)
 
         audit_log(
             action=ASSIGNED_ACTION,
@@ -191,6 +204,17 @@ async def assign_partners(
             actor_id=str(actor.id),
             changed=changed,
         )
+        # Колокольчик только новому админу: прежнему не шлём. Себе — тоже,
+        # чтобы не показывать уведомление о собственном действии.
+        if admin.id != actor.id:
+            await create_notification(
+                session,
+                user_id=str(admin.id),
+                notif_type=ASSIGNED_NOTIFICATION_TYPE,
+                title="Вам закреплены партнёры",
+                message=_assigned_message(assigned_names),
+                link="/admin/partners",
+            )
 
     return AdminPartnersRead(
         admin=_admin_read(admin),

@@ -1,0 +1,127 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import type { ChatRoomData } from '../api/chat';
+
+const chatApi = vi.hoisted(() => ({
+  fetchAdminChatRooms: vi.fn(),
+  fetchAdminChatMessages: vi.fn(),
+  fetchAdminChatMessageEvents: vi.fn(),
+  sendAdminChatAttachment: vi.fn(),
+  sendAdminChatMessage: vi.fn(),
+  deleteAdminChatMessage: vi.fn(),
+}));
+
+const chatWs = vi.hoisted(() => ({ clearWsMessages: vi.fn() }));
+
+vi.mock('../api/chat', () => chatApi);
+vi.mock('../hooks/useWsChat', () => ({
+  useWsChat: () => ({
+    wsMessages: [],
+    wsConnected: false,
+    typingUsers: {},
+    sendTyping: vi.fn(),
+    clearWsMessages: chatWs.clearWsMessages,
+    applyReactionUpdate: vi.fn(),
+  }),
+}));
+vi.mock('../hooks/useChatReactions', () => ({
+  useToggleChatReaction: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+vi.mock('../hooks/useEmoji', () => ({
+  useEmojiMap: () => new Map(),
+  useEmojiCatalog: () => ({ data: [], isLoading: false, isError: false, refetch: vi.fn() }),
+}));
+
+import AdminChat from './AdminChat';
+
+const rooms: ChatRoomData[] = [
+  {
+    id: 'room-a',
+    partner_id: 'partner-a',
+    type: 'admin',
+    created_at: '2026-01-01T10:00:00Z',
+    last_message: 'Привет',
+    unread_count: 2,
+    partner_name: 'Альфа',
+    partner_avatar_url: null,
+  },
+  {
+    id: 'room-b',
+    partner_id: 'partner-b',
+    type: 'admin',
+    created_at: '2026-01-02T10:00:00Z',
+    last_message: 'Здравствуйте',
+    unread_count: 1,
+    partner_name: 'Бета',
+    partner_avatar_url: null,
+  },
+];
+
+function renderChat(initialEntry: string) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+  });
+  const router = createMemoryRouter([{ path: '/admin/chat', element: <AdminChat /> }], {
+    initialEntries: [initialEntry],
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+const activeRoomHeading = () => screen.findByRole('heading', { level: 3 });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  chatApi.fetchAdminChatRooms.mockResolvedValue(rooms);
+  chatApi.fetchAdminChatMessages.mockResolvedValue([]);
+  chatApi.fetchAdminChatMessageEvents.mockResolvedValue([]);
+});
+
+afterEach(cleanup);
+
+describe('AdminChat: deep link ?room=<id>', () => {
+  it('opens the room from the URL once the rooms are loaded', async () => {
+    renderChat('/admin/chat?room=room-b');
+
+    expect(await activeRoomHeading()).toHaveTextContent('Бета');
+    await waitFor(() =>
+      expect(chatApi.fetchAdminChatMessages).toHaveBeenCalledWith('room-b', {
+        limit: 20,
+        before: undefined,
+      }),
+    );
+    // Переключение комнаты по ссылке ведёт себя как ручной клик: старые WS-сообщения сброшены.
+    expect(chatWs.clearWsMessages).toHaveBeenCalled();
+  });
+
+  it('falls back to the first room when the URL has no room', async () => {
+    renderChat('/admin/chat');
+
+    expect(await activeRoomHeading()).toHaveTextContent('Альфа');
+  });
+
+  it('falls back to the first room when the linked room is not in the list', async () => {
+    renderChat('/admin/chat?room=deleted-room');
+
+    expect(await activeRoomHeading()).toHaveTextContent('Альфа');
+  });
+
+  it('re-opens the linked room when the bell navigates to the same URL again', async () => {
+    const router = renderChat('/admin/chat?room=room-b');
+    expect(await activeRoomHeading()).toHaveTextContent('Бета');
+
+    fireEvent.click(screen.getByText('Альфа'));
+    expect(await activeRoomHeading()).toHaveTextContent('Альфа');
+
+    await act(async () => {
+      await router.navigate('/admin/chat?room=room-b');
+    });
+    expect(await activeRoomHeading()).toHaveTextContent('Бета');
+  });
+});
