@@ -1,12 +1,12 @@
 from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, case, exists, func, select
+from sqlalchemy import and_, case, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.dependencies import require_role
-from app.core.time import moscow_today
+from app.core.time import moscow_date_start_utc, moscow_today
 from app.database import get_db
 from app.models.client import Client
 from app.models.court_fee import CourtFee
@@ -42,21 +42,25 @@ async def admin_dashboard(
     # Snapshot-дата для текущих/просроченных долгов: верхняя граница
     # периода или сегодня, если не задана.
     snapshot_date = date_to or moscow_today()
-    # Верхняя граница для фильтра «событий в периоде» — открытая
-    # (< upper), чтобы date_to попал в диапазон целиком.
-    upper_bound = snapshot_date + timedelta(days=1)
-    has_lower = date_from is not None
+    # Границы периода считаем по московским календарным суткам и переводим
+    # в UTC: created_at хранится в UTC, поэтому «1 ноября» начинается
+    # 31.10 в 21:00 UTC. Иначе клиенты, созданные в первые три часа после
+    # полуночи по Москве, попадали бы в предыдущий месяц/день.
+    upper_bound = moscow_date_start_utc(snapshot_date + timedelta(days=1))
+    lower_bound = moscow_date_start_utc(date_from) if date_from is not None else None
 
     def _in_period(col):
-        """Условия фильтрации колонки datetime по [date_from, upper_bound)."""
+        """Условия фильтрации колонки datetime по московскому периоду [date_from, date_to]."""
         conds = [col < upper_bound]
-        if has_lower:
-            conds.append(col >= date_from)
+        if lower_bound is not None:
+            conds.append(col >= lower_bound)
         return and_(*conds)
 
     period_days = (snapshot_date - date_from).days + 1 if date_from else None
-    previous_start = date_from - timedelta(days=period_days) if date_from and period_days else None
-    previous_upper = datetime.combine(date_from, time.min) if date_from else None
+    previous_start = (
+        moscow_date_start_utc(date_from - timedelta(days=period_days)) if date_from and period_days else None
+    )
+    previous_upper = moscow_date_start_utc(date_from) if date_from else None
 
     def _in_previous_period(col):
         if previous_start is None or previous_upper is None:
@@ -248,8 +252,12 @@ async def admin_dashboard(
 
     # --- six-month trend for management charts ---
     trend_months = _month_starts(snapshot_date)
-    trend_start = trend_months[0]
-    partner_month = func.date_trunc("month", Partner.created_at)
+    trend_start = moscow_date_start_utc(trend_months[0])
+    # Месяц на графике — тоже московский календарный: сдвигаем UTC-время
+    # на +3 часа, чтобы клиент, созданный 1-го числа в 01:00 МСК, попал
+    # в свой месяц, а не в предыдущий.
+    msk_shift = text("interval '3 hours'")
+    partner_month = func.date_trunc("month", Partner.created_at + msk_shift)
     partner_trend_q = (
         select(partner_month.label("month"), func.count().label("partners"))
         .where(
@@ -259,7 +267,7 @@ async def admin_dashboard(
         )
         .group_by(partner_month)
     )
-    client_month = func.date_trunc("month", Client.created_at)
+    client_month = func.date_trunc("month", Client.created_at + msk_shift)
     client_trend_q = (
         select(
             client_month.label("month"),

@@ -1,9 +1,11 @@
 """Admin dashboard: структура ответа, доступ, фильтры периода."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from httpx import AsyncClient
 
+from app.core.time import moscow_today
+from app.models.client import Client
 from app.models.transaction import Transaction
 from tests.api_integration.conftest import auth
 from tests.conftest import async_session_test
@@ -105,3 +107,60 @@ class TestAdminDashboardPeriod:
         )
         # партнёр создан сегодня → не попадает в топ за прошлый период
         assert resp.json()["top_partners"] == []
+
+
+class TestAdminDashboardMoscowBoundaries:
+    """Периоды считаются по московским календарным суткам, а не по UTC."""
+
+    async def _add_client(self, partner_id, created_at: datetime) -> None:
+        async with async_session_test() as session:
+            client = Client(
+                partner_id=partner_id,
+                type="before_court",
+                document_preparation_mode="uritech",
+                document_generation_data={},
+                status="documents_collection",
+                full_name="Клиент на границе суток",
+                created_at=created_at,
+            )
+            session.add(client)
+            await session.commit()
+
+    async def test_today_includes_early_moscow_morning(self, client: AsyncClient, admin_token, partner):
+        today = moscow_today()
+        # 01:00 МСК — это 22:00 UTC предыдущих суток.
+        early_msk_today = datetime.combine(today, time(1, 0)) - timedelta(hours=3)
+        await self._add_client(partner.id, early_msk_today)
+
+        resp_today = await client.get(
+            f"/api/v1/admin/dashboard?date_from={today}&date_to={today}",
+            headers=auth(admin_token),
+        )
+        assert resp_today.json()["main_stats"]["total_clients"] == 1
+
+        yesterday = today - timedelta(days=1)
+        resp_yesterday = await client.get(
+            f"/api/v1/admin/dashboard?date_from={yesterday}&date_to={yesterday}",
+            headers=auth(admin_token),
+        )
+        assert resp_yesterday.json()["main_stats"]["total_clients"] == 0
+
+    async def test_month_includes_first_day_after_midnight_moscow(self, client: AsyncClient, admin_token, partner):
+        today = moscow_today()
+        first_day = today.replace(day=1)
+        # 01:00 МСК 1-го числа — это 22:00 UTC последнего дня прошлого месяца.
+        early_msk_first_day = datetime.combine(first_day, time(1, 0)) - timedelta(hours=3)
+        await self._add_client(partner.id, early_msk_first_day)
+
+        resp = await client.get(
+            f"/api/v1/admin/dashboard?date_from={first_day}&date_to={today}",
+            headers=auth(admin_token),
+        )
+        assert resp.json()["main_stats"]["total_clients"] == 1
+
+        previous_month_end = first_day - timedelta(days=1)
+        resp_prev = await client.get(
+            f"/api/v1/admin/dashboard?date_from={previous_month_end - timedelta(days=1)}&date_to={previous_month_end}",
+            headers=auth(admin_token),
+        )
+        assert resp_prev.json()["main_stats"]["total_clients"] == 0
