@@ -56,7 +56,9 @@ export async function updateProfile(payload: ProfileUpdatePayload): Promise<Prof
 export async function uploadAvatar(file: File): Promise<{ avatar_url: string }> {
   const formData = new FormData();
   formData.append('file', file);
-  const { data } = await apiClient.put<{ avatar_url: string }>('/profile/avatar', formData);
+  const { data } = await apiClient.put<{ avatar_url: string }>('/profile/avatar', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
   return data;
 }
 
