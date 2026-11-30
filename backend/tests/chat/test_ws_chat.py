@@ -102,6 +102,8 @@ class TestWebSocketMessages:
             assert data["message"]["text"] == "Привет через WS!"
             assert data["message"]["room_id"] == room_id
             assert data["message"]["sender_type"] == "user"
+            # Свежее сообщение приходит с пустой, но готовой сводкой реакций.
+            assert data["message"]["reactions"] == []
 
     async def test_ws_message_saved_to_db(self, client: AsyncClient, partner_token, partner_user):
         """WS-сообщение сохраняется в БД и видно через REST."""

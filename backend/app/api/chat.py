@@ -3,11 +3,18 @@ import html
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.ws_chat import broadcast_messages_read, broadcast_new_message
+from app.api.ws_chat import broadcast_messages_read, broadcast_new_message, broadcast_reactions_updated
 from app.core.dependencies import get_current_user
 from app.database import get_db
 from app.models.user import User
-from app.schemas.chat import ChatMessageCreate, ChatMessageRead, ChatRoomRead
+from app.schemas.chat import (
+    ChatMessageCreate,
+    ChatMessageReactionsRead,
+    ChatMessageRead,
+    ChatReactionToggle,
+    ChatRoomRead,
+)
+from app.services.chat_reactions import toggle_reaction
 from app.services.chat_service import (
     get_ai_response,
     get_messages,
@@ -41,6 +48,7 @@ def _message_payload(msg: ChatMessageRead) -> dict:
         "attachment_size": msg.attachment_size,
         "attachment_mime_type": msg.attachment_mime_type,
         "created_at": str(msg.created_at),
+        "reactions": [reaction.model_dump() for reaction in msg.reactions],
     }
 
 
@@ -74,7 +82,14 @@ async def room_messages(
     current_user: User = Depends(get_current_user),  # noqa: B008
 ):
     partner_id = await _get_partner_id_for_user(db, str(current_user.id))
-    msgs = await get_messages(db, room_id, partner_id, limit=limit, before=before)
+    msgs = await get_messages(
+        db,
+        room_id,
+        partner_id,
+        limit=limit,
+        before=before,
+        viewer_id=str(current_user.id),
+    )
     count = await mark_messages_read(db, room_id, reader_role="partner")
     if count:
         await broadcast_messages_read(room_id, exclude_user_id=str(current_user.id))
@@ -97,6 +112,7 @@ async def post_message(
         "user",
         body.text,
         partner_id=partner_id,
+        viewer_id=str(current_user.id),
     )
 
     from app.models.chat import ChatRoom
@@ -105,7 +121,14 @@ async def post_message(
     ai_msg = None
     if room and room.type == "ai_assistant":
         ai_text = await get_ai_response(body.text)
-        ai_msg = await send_message(db, room_id, str(current_user.id), "bot", ai_text)
+        ai_msg = await send_message(
+            db,
+            room_id,
+            str(current_user.id),
+            "bot",
+            ai_text,
+            viewer_id=str(current_user.id),
+        )
 
     await db.commit()
 
@@ -138,6 +161,7 @@ async def post_attachment(
             attachment_filename=filename,
             attachment_size=size,
             attachment_mime_type=mime_type,
+            viewer_id=str(current_user.id),
         )
         await db.commit()
     except Exception:
@@ -147,3 +171,28 @@ async def post_attachment(
 
     await broadcast_new_message(_message_payload(msg), exclude_user_id=str(current_user.id), room_id=room_id)
     return msg
+
+
+@router.post("/messages/{message_id}/reactions", response_model=ChatMessageReactionsRead)
+async def toggle_message_reaction(
+    message_id: str,
+    body: ChatReactionToggle,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+):
+    """Поставить или снять реакцию на сообщение.
+
+    Права проверяет сервис: партнёр — только в своей комнате, админ и
+    супер-админ — только в служебных комнатах. Текст сообщения не
+    меняется, в Bitrix реакция не уходит.
+    """
+    room, normalized_message_id, reactions = await toggle_reaction(db, message_id, current_user, body.emoji)
+    await db.commit()
+
+    await broadcast_reactions_updated(
+        str(room.id),
+        normalized_message_id,
+        [reaction.model_dump() for reaction in reactions],
+        exclude_user_id=str(current_user.id),
+    )
+    return ChatMessageReactionsRead(message_id=normalized_message_id, reactions=reactions)

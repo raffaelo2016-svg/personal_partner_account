@@ -28,6 +28,35 @@ class ChatMessageCreate(BaseModel):
         return html.escape(v.strip(), quote=True)
 
 
+class ChatReactionRead(BaseModel):
+    """Сводка по одному эмодзи на сообщении.
+
+    ``me`` — реагировал ли этот эмодзи текущий зритель; считается
+    на стороне сервера, поэтому у каждого участника он свой.
+    """
+
+    emoji: str
+    count: int
+    me: bool = False
+
+
+class ChatReactionToggle(BaseModel):
+    """Тело запроса переключения реакции.
+
+    Формат эмодзи проверяет сервис: невалидный, пустой или отсутствующий
+    эмодзи — это 400, а не 422.
+    """
+
+    emoji: str | None = None
+
+
+class ChatMessageReactionsRead(BaseModel):
+    """Ответ на переключение реакции: актуальная сводка по сообщению."""
+
+    message_id: str
+    reactions: list[ChatReactionRead] = Field(default_factory=list)
+
+
 class ChatMessageRead(BaseModel):
     id: str
     room_id: str
@@ -46,6 +75,7 @@ class ChatMessageRead(BaseModel):
     attachment_mime_type: str | None = None
     created_at: datetime
     deleted_at: datetime | None = None
+    reactions: list[ChatReactionRead] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 

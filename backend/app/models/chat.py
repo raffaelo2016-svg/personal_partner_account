@@ -70,6 +70,34 @@ class ChatMessage(Base, TimestampMixin):
         return f"<ChatMessage {self.sender_type} in room={self.room_id}>"
 
 
+class ChatMessageReaction(Base, TimestampMixin):
+    """Реакция на сообщение чата: один эмодзи от одного пользователя.
+
+    Эмодзи хранится как есть — unicode-глиф (``👍``) или код кастомного
+    эмодзи URITECH (``:fire:``). Реакции живут только в кабинете и в Bitrix
+    не транслируются.
+    """
+
+    __tablename__ = "chat_message_reactions"
+    __table_args__ = (
+        UniqueConstraint(
+            "message_id",
+            "user_id",
+            "emoji",
+            name="uq_chat_message_reactions_message_user_emoji",
+        ),
+        Index("ix_chat_message_reactions_message_id", "message_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chat_messages.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    emoji: Mapped[str] = mapped_column(String(40))
+
+    def __repr__(self) -> str:
+        return f"<ChatMessageReaction {self.emoji} message={self.message_id} user={self.user_id}>"
+
+
 class ChatMessageEvent(Base, TimestampMixin):
     __tablename__ = "chat_message_events"
     __table_args__ = (

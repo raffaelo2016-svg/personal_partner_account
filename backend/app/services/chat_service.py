@@ -7,8 +7,9 @@ from app.core.exceptions import BadRequest, FileTooLarge, Forbidden, NotFound, U
 from app.models.chat import ChatMessage, ChatMessageEvent, ChatRoom
 from app.models.partner import Partner
 from app.models.user import User
-from app.schemas.chat import ChatMessageEventRead, ChatMessageRead, ChatRoomRead
+from app.schemas.chat import ChatMessageEventRead, ChatMessageRead, ChatReactionRead, ChatRoomRead
 from app.services.avatar_service import build_avatar_url
+from app.services.chat_reactions import reactions_for_messages
 from app.services.s3_service import delete_file_async, get_presigned_url, upload_file_async
 from app.validation.files import (
     ALLOWED_EXTENSIONS,
@@ -34,6 +35,7 @@ def _msg_to_read(
     *,
     sender_name: str | None = None,
     sender_avatar_url: str | None = None,
+    reactions: list[ChatReactionRead] | None = None,
 ) -> ChatMessageRead:
     return ChatMessageRead(
         id=str(m.id),
@@ -53,6 +55,7 @@ def _msg_to_read(
         attachment_mime_type=m.attachment_mime_type,
         created_at=m.created_at,
         deleted_at=m.deleted_at,
+        reactions=reactions or [],
     )
 
 
@@ -99,12 +102,29 @@ async def _sender_profiles(session: AsyncSession, messages: list[ChatMessage]) -
     return profiles
 
 
-async def _messages_to_read(session: AsyncSession, messages: list[ChatMessage]) -> list[ChatMessageRead]:
+async def _messages_to_read(
+    session: AsyncSession,
+    messages: list[ChatMessage],
+    viewer_id: str | None = None,
+) -> list[ChatMessageRead]:
+    """Собрать сообщения для ответа: авторы и реакции — пачкой.
+
+    ``viewer_id`` нужен, чтобы флаг ``me`` у реакций считался именно для
+    того, кто запросил список.
+    """
     profiles = await _sender_profiles(session, messages)
+    reactions = await reactions_for_messages(session, [message.id for message in messages], viewer_id)
     result = []
     for message in messages:
         name, avatar_url = profiles.get(message.sender_id, (None, None))
-        result.append(_msg_to_read(message, sender_name=name, sender_avatar_url=avatar_url))
+        result.append(
+            _msg_to_read(
+                message,
+                sender_name=name,
+                sender_avatar_url=avatar_url,
+                reactions=reactions.get(str(message.id), []),
+            )
+        )
     return result
 
 
@@ -211,6 +231,7 @@ async def get_messages(
     *,
     limit: int = 50,
     before: str | None = None,
+    viewer_id: str | None = None,
 ) -> list[ChatMessageRead]:
     room = await session.get(ChatRoom, room_id)
     if not room:
@@ -226,7 +247,7 @@ async def get_messages(
 
     q = q.order_by(ChatMessage.created_at.desc()).limit(limit)
     rows = (await session.execute(q)).scalars().all()
-    return await _messages_to_read(session, list(reversed(rows)))
+    return await _messages_to_read(session, list(reversed(rows)), viewer_id)
 
 
 async def send_message(
@@ -242,6 +263,7 @@ async def send_message(
     attachment_size: int | None = None,
     attachment_mime_type: str | None = None,
     sync_to_bitrix: bool = True,
+    viewer_id: str | None = None,
 ) -> ChatMessageRead:
     room = await session.get(ChatRoom, room_id)
     if not room:
@@ -272,7 +294,7 @@ async def send_message(
 
     try:
         logger.info("chat_message_sent", room_id=room_id, sender_type=sender_type)
-        return (await _messages_to_read(session, [msg]))[0]
+        return (await _messages_to_read(session, [msg], viewer_id or sender_id))[0]
     except Exception:
         if attachment_s3_key:
             await delete_file_async(attachment_s3_key)
@@ -418,6 +440,7 @@ async def get_admin_messages(
     *,
     limit: int = 50,
     before: str | None = None,
+    viewer_id: str | None = None,
 ) -> list[ChatMessageRead]:
     room = await session.get(ChatRoom, room_id)
     if not room or room.type not in STAFF_ROOM_TYPES:
@@ -431,7 +454,7 @@ async def get_admin_messages(
 
     q = q.order_by(ChatMessage.created_at.desc()).limit(limit)
     rows = (await session.execute(q)).scalars().all()
-    return await _messages_to_read(session, list(reversed(rows)))
+    return await _messages_to_read(session, list(reversed(rows)), viewer_id)
 
 
 async def get_admin_message_events(

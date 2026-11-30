@@ -1,13 +1,22 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { z } from 'zod';
 import { buildWsUrl } from '../api/ws';
 import { useAuthStore } from '../store/authStore';
 import { captureError } from '../sentry';
-import type { ChatMessageData } from '../api/chat';
+import type { ChatMessageData, ChatReaction } from '../api/chat';
+import { mergeWsReactions } from '../utils/reactions';
 
 const deliveryStatusSchema = z.enum(['sent', 'delivered', 'read', 'failed']);
 const bitrixSyncStatusSchema = z.enum(['not_scheduled', 'pending', 'processing', 'synced', 'failed']);
+
+const chatReactionSchema = z.object({
+  emoji: z.string(),
+  count: z.number(),
+  me: z.boolean(),
+});
+
+const chatReactionsSchema = z.array(chatReactionSchema);
 
 const wsMessagePayloadSchema = z.object({
   id: z.string(),
@@ -23,6 +32,7 @@ const wsMessagePayloadSchema = z.object({
   attachment_filename: z.string().nullable().optional(),
   attachment_size: z.number().nullable().optional(),
   attachment_mime_type: z.string().nullable().optional(),
+  reactions: chatReactionsSchema.optional(),
   created_at: z.string(),
 });
 
@@ -36,7 +46,31 @@ const wsIncomingSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('typing'), room_id: z.string() }),
   z.object({ type: z.literal('message_deleted'), room_id: z.string(), message_id: z.string() }),
+  z.object({
+    type: z.literal('reactions_updated'),
+    room_id: z.string(),
+    message_id: z.string(),
+    reactions: chatReactionsSchema,
+  }),
 ]);
+
+/** Заменяет реакции во всех страницах бесконечного кэша сообщений. */
+function withReactionsInPages(
+  data: InfiniteData<ChatMessageData[]> | undefined,
+  messageId: string,
+  resolve: (current: ChatReaction[] | undefined) => ChatReaction[],
+): InfiniteData<ChatMessageData[]> | undefined {
+  if (!data) return data;
+  let changed = false;
+  const pages = data.pages.map((page) => {
+    if (!page.some((message) => message.id === messageId)) return page;
+    changed = true;
+    return page.map((message) =>
+      message.id === messageId ? { ...message, reactions: resolve(message.reactions) } : message,
+    );
+  });
+  return changed ? { ...data, pages } : data;
+}
 
 interface UseWsChatOptions {
   roomsQueryKey: string[];
@@ -70,6 +104,43 @@ export function useWsChat(activeRoomId: string | null, options: UseWsChatOptions
   useEffect(() => {
     activeRoomIdRef.current = activeRoomId;
   }, [activeRoomId]);
+
+  /**
+   * Накладывает реакции на сообщение сразу в двух местах: в локальные WS-сообщения
+   * и в бесконечный кэш сообщений. `resolve` решает, взять готовый список
+   * (ответ сервера, оптимистичный клик) или слить его с текущим (WS-событие).
+   */
+  const updateMessageReactions = useCallback(
+    (messageId: string, resolve: (current: ChatReaction[] | undefined) => ChatReaction[]) => {
+      setWsMessages((prev) =>
+        prev.map((message) =>
+          message.id === messageId ? { ...message, reactions: resolve(message.reactions) } : message,
+        ),
+      );
+      const prefix = optionsRef.current.messagesQueryPrefix;
+      queryClient.setQueriesData<InfiniteData<ChatMessageData[]>>(
+        { queryKey: [prefix] },
+        (data) => withReactionsInPages(data, messageId, resolve),
+      );
+    },
+    [queryClient],
+  );
+
+  /** Готовый список реакций: оптимистичный клик и ответ сервера. */
+  const applyReactionUpdate = useCallback(
+    (messageId: string, reactions: ChatReaction[]) => {
+      updateMessageReactions(messageId, () => reactions);
+    },
+    [updateMessageReactions],
+  );
+
+  /** WS-событие: количество серверное, флаг `me` считаем по локальному состоянию. */
+  const applyWsReactionsUpdate = useCallback(
+    (messageId: string, reactions: ChatReaction[]) => {
+      updateMessageReactions(messageId, (current) => mergeWsReactions(current, reactions));
+    },
+    [updateMessageReactions],
+  );
 
   const connectWs = useCallback(() => {
     const currentToken = tokenRef.current;
@@ -113,6 +184,7 @@ export function useWsChat(activeRoomId: string | null, options: UseWsChatOptions
           attachment_filename: data.message.attachment_filename,
           attachment_size: data.message.attachment_size,
           attachment_mime_type: data.message.attachment_mime_type,
+          reactions: data.message.reactions ?? [],
           created_at: data.message.created_at,
         };
         setWsMessages((prev) => [...prev, msg]);
@@ -155,6 +227,8 @@ export function useWsChat(activeRoomId: string | null, options: UseWsChatOptions
         queryClient.invalidateQueries({ queryKey: [opts.messagesQueryPrefix] });
         queryClient.invalidateQueries({ queryKey: opts.roomsQueryKey });
         queryClient.invalidateQueries({ queryKey: opts.unreadQueryKey });
+      } else if (data.type === 'reactions_updated') {
+        applyWsReactionsUpdate(data.message_id, data.reactions);
       }
     };
 
@@ -173,7 +247,7 @@ export function useWsChat(activeRoomId: string | null, options: UseWsChatOptions
       ws.close();
     };
     wsRef.current = ws;
-  }, [queryClient]); // only queryClient — stable singleton
+  }, [queryClient, applyWsReactionsUpdate]); // stable callbacks: соединение не пересоздаётся
 
   useEffect(() => {
     connectWs();
@@ -220,5 +294,12 @@ export function useWsChat(activeRoomId: string | null, options: UseWsChatOptions
     setWsMessages([]);
   }, []);
 
-  return { wsMessages, wsConnected, typingUsers, sendTyping, clearWsMessages };
+  return {
+    wsMessages,
+    wsConnected,
+    typingUsers,
+    sendTyping,
+    clearWsMessages,
+    applyReactionUpdate,
+  };
 }

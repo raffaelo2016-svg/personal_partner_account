@@ -11,6 +11,18 @@ export interface ChatRoomData {
   partner_avatar_url?: string | null;
 }
 
+/** Сводка реакций на одно сообщение: `me` — текущий пользователь уже поставил её. */
+export interface ChatReaction {
+  emoji: string;
+  count: number;
+  me: boolean;
+}
+
+export interface ChatMessageReactionsResponse {
+  message_id: string;
+  reactions: ChatReaction[];
+}
+
 export interface ChatMessageData {
   id: string;
   room_id: string;
@@ -27,6 +39,8 @@ export interface ChatMessageData {
   attachment_filename?: string | null;
   attachment_size?: number | null;
   attachment_mime_type?: string | null;
+  /** Агрегированные реакции, отсортированные бэкендом. */
+  reactions: ChatReaction[];
   created_at: string;
 }
 
@@ -56,6 +70,18 @@ export async function fetchChatMessages(
 
 export async function sendChatMessage(roomId: string, text: string): Promise<ChatMessageData> {
   const res = await apiClient.post<ChatMessageData>(`/chat/rooms/${roomId}/messages`, { text });
+  return res.data;
+}
+
+/** Переключает реакцию: добавляет, если её нет, и снимает, если уже стоит. */
+export async function toggleReaction(
+  messageId: string,
+  emoji: string,
+): Promise<ChatMessageReactionsResponse> {
+  const res = await apiClient.post<ChatMessageReactionsResponse>(
+    `/chat/messages/${messageId}/reactions`,
+    { emoji },
+  );
   return res.data;
 }
 

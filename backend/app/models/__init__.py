@@ -8,7 +8,7 @@ from app.models.bitrix_sync import (
     BitrixOutboxOperation,
     BitrixTaskStatusChange,
 )
-from app.models.chat import ChatMessage, ChatMessageEvent, ChatRoom
+from app.models.chat import ChatMessage, ChatMessageEvent, ChatMessageReaction, ChatRoom
 from app.models.chat_attachment_assignment import ChatAttachmentAssignment
 from app.models.client import Client
 from app.models.client_status_log import ClientStatusLog
@@ -41,6 +41,7 @@ __all__ = [
     "BootstrapToken",
     "ChatMessage",
     "ChatMessageEvent",
+    "ChatMessageReaction",
     "ChatRoom",
     "ChatAttachmentAssignment",
     "Client",

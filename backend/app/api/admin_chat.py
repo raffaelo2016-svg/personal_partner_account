@@ -57,6 +57,7 @@ def _message_payload(msg: ChatMessageRead) -> dict:
         "attachment_size": msg.attachment_size,
         "attachment_mime_type": msg.attachment_mime_type,
         "created_at": str(msg.created_at),
+        "reactions": [reaction.model_dump() for reaction in msg.reactions],
     }
 
 
@@ -89,7 +90,13 @@ async def admin_room_messages(
     db: AsyncSession = Depends(get_db),  # noqa: B008
     _current_user: User = Depends(require_role("admin")),  # noqa: B008
 ):
-    msgs = await get_admin_messages(db, room_id, limit=limit, before=before)
+    msgs = await get_admin_messages(
+        db,
+        room_id,
+        limit=limit,
+        before=before,
+        viewer_id=str(_current_user.id),
+    )
     count = await mark_messages_read(db, room_id, reader_role="admin")
     if count:
         await broadcast_messages_read(room_id, exclude_user_id=str(_current_user.id))
@@ -114,7 +121,14 @@ async def admin_post_message(
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user: User = Depends(require_role("admin")),  # noqa: B008
 ):
-    msg = await send_message(db, room_id, str(current_user.id), "admin", body.text)
+    msg = await send_message(
+        db,
+        room_id,
+        str(current_user.id),
+        "admin",
+        body.text,
+        viewer_id=str(current_user.id),
+    )
     await db.commit()
 
     await broadcast_new_message(_message_payload(msg), exclude_user_id=str(current_user.id), room_id=room_id)
@@ -142,6 +156,7 @@ async def admin_post_attachment(
             attachment_filename=filename,
             attachment_size=size,
             attachment_mime_type=mime_type,
+            viewer_id=str(current_user.id),
         )
         await db.commit()
     except Exception:

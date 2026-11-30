@@ -114,6 +114,27 @@ class ConnectionManager:
         else:
             await self.broadcast(payload, exclude_user_id=exclude_user_id)
 
+    async def broadcast_reactions_updated(
+        self,
+        room_id: str,
+        message_id: str,
+        reactions: list[dict],
+        *,
+        target_user_ids: set[str] | None = None,
+        exclude_user_id: str | None = None,
+    ) -> None:
+        """Актуальная сводка реакций сообщения — всем участникам комнаты."""
+        payload = {
+            "type": "reactions_updated",
+            "room_id": room_id,
+            "message_id": message_id,
+            "reactions": reactions,
+        }
+        if target_user_ids:
+            await self.send_to_users(target_user_ids, payload, exclude_user_id=exclude_user_id)
+        else:
+            await self.broadcast(payload, exclude_user_id=exclude_user_id)
+
 
 manager = ConnectionManager()
 
@@ -171,6 +192,23 @@ async def broadcast_message_deleted(room_id: str, message_id: str, exclude_user_
     targets = await get_room_participant_ids(room_id)
     await manager.broadcast_message_deleted(
         room_id, message_id, target_user_ids=targets, exclude_user_id=exclude_user_id
+    )
+
+
+async def broadcast_reactions_updated(
+    room_id: str,
+    message_id: str,
+    reactions: list[dict],
+    exclude_user_id: str | None = None,
+) -> None:
+    """Разослать обновлённые реакции всем, кто может видеть комнату."""
+    targets = await get_room_participant_ids(room_id)
+    await manager.broadcast_reactions_updated(
+        room_id,
+        message_id,
+        reactions,
+        target_user_ids=targets,
+        exclude_user_id=exclude_user_id,
     )
 
 
@@ -304,7 +342,7 @@ async def websocket_chat(ws: WebSocket):
                 async with async_session() as session:
                     from app.services.chat_service import get_ai_response, send_message
 
-                    result = await send_message(session, room_id, user_id, "user", text)
+                    result = await send_message(session, room_id, user_id, "user", text, viewer_id=user_id)
                     broadcast_payload = {
                         "id": result.id,
                         "room_id": result.room_id,
@@ -319,6 +357,7 @@ async def websocket_chat(ws: WebSocket):
                         "attachment_size": result.attachment_size,
                         "attachment_mime_type": result.attachment_mime_type,
                         "created_at": str(result.created_at),
+                        "reactions": [reaction.model_dump() for reaction in result.reactions],
                     }
 
                     from app.models.chat import ChatRoom
@@ -327,7 +366,7 @@ async def websocket_chat(ws: WebSocket):
                     ai_msg = None
                     if room and room.type == "ai_assistant":
                         ai_text = await get_ai_response(text)
-                        ai_msg = await send_message(session, room_id, user_id, "bot", ai_text)
+                        ai_msg = await send_message(session, room_id, user_id, "bot", ai_text, viewer_id=user_id)
 
                     await session.commit()
 
@@ -349,6 +388,7 @@ async def websocket_chat(ws: WebSocket):
                             "attachment_size": ai_msg.attachment_size,
                             "attachment_mime_type": ai_msg.attachment_mime_type,
                             "created_at": str(ai_msg.created_at),
+                            "reactions": [reaction.model_dump() for reaction in ai_msg.reactions],
                         },
                         target_user_ids=targets,
                     )

@@ -13,6 +13,9 @@ import {
   ChatMessageData,
 } from '../api/chat';
 import { useWsChat } from '../hooks/useWsChat';
+import { useToggleChatReaction } from '../hooks/useChatReactions';
+import { applyReactionToggle } from '../utils/reactions';
+import ReactionBar from '../components/ReactionBar';
 import { useEmojiMap } from '../hooks/useEmoji';
 import EmojiPicker from '../components/EmojiPicker';
 import { insertAtCursor } from '../utils/emoji';
@@ -42,13 +45,15 @@ export default function AdminChat() {
   const isInitialLoad = useRef(true);
   const queryClient = useQueryClient();
 
-  const { wsMessages, wsConnected, typingUsers, sendTyping, clearWsMessages } = useWsChat(activeRoomId, {
+  const { wsMessages, wsConnected, typingUsers, sendTyping, clearWsMessages, applyReactionUpdate } = useWsChat(activeRoomId, {
     roomsQueryKey: ['adminChatRooms'],
     unreadQueryKey: ['adminUnreadCount'],
     messagesQueryPrefix: 'adminChatMessages',
     readerRole: 'admin',
     ownSenderType: 'admin',
   });
+
+  const reactionMutation = useToggleChatReaction(applyReactionUpdate, 'adminChatMessages');
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchText), 300);
@@ -176,6 +181,15 @@ export default function AdminChat() {
       input?.setSelectionRange(caret, caret);
     });
   }, [inputText, sendTyping]);
+
+  const handleToggleReaction = useCallback(
+    (message: ChatMessageData, emoji: string) => {
+      // Сначала обновляем сообщение локально, затем подтверждаем результат на сервере.
+      applyReactionUpdate(message.id, applyReactionToggle(message.reactions, emoji));
+      reactionMutation.mutate({ messageId: message.id, emoji });
+    },
+    [applyReactionUpdate, reactionMutation.mutate],
+  );
 
   const handleFileSelect = (files: FileList | null) => {
     setFileError('');
@@ -377,6 +391,12 @@ export default function AdminChat() {
                         {msg.text ? <p>{renderChatText(msg.text, emojiByCode)}</p> : null}
                         {renderAttachment(msg, isAdmin)}
                       </div>
+                      <ReactionBar
+                        reactions={msg.reactions}
+                        emojiByCode={emojiByCode}
+                        alignEnd={isAdmin}
+                        onToggle={(emoji) => handleToggleReaction(msg, emoji)}
+                      />
                       <div className={`flex items-center gap-0.5 mt-1 ${isAdmin ? 'justify-end' : 'justify-start'}`}>
                         <span className="text-xs text-gray-500">{formatTime(msg.created_at, tz)}</span>
                         {isAdmin && <MessageStatus status={msg.delivery_status} />}
