@@ -105,7 +105,7 @@ export default function AdminLayout() {
         </div>
       </div>
 
-      <nav className="flex-1 p-4 space-y-1">
+      <nav className="flex-1 min-h-0 overflow-y-auto p-4 space-y-1">
         {menuItems.map((item) => {
           const active = isActive(item.path);
           const badge = 'badge' in item ? (item as { badge?: number }).badge : undefined;
@@ -132,7 +132,7 @@ export default function AdminLayout() {
         })}
       </nav>
 
-      <div className="p-4 border-t border-slate-700">
+      <div className="shrink-0 p-4 border-t border-slate-700">
         <button
           onClick={handleLogout}
           className="flex items-center gap-3 px-4 py-3 text-slate-300 hover:bg-slate-700/50 hover:text-white rounded-lg transition-colors w-full"
@@ -158,7 +158,7 @@ export default function AdminLayout() {
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 w-64 bg-slate-800 text-white flex flex-col z-50 transform transition-transform duration-200 lg:translate-x-0 lg:static ${
+        className={`fixed inset-y-0 left-0 w-64 bg-slate-800 text-white flex flex-col overflow-hidden z-50 transform transition-transform duration-200 lg:translate-x-0 lg:static ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >

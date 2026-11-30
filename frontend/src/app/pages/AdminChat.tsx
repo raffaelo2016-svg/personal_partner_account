@@ -40,6 +40,10 @@ export default function AdminChat() {
   const [roomType, setRoomType] = useState<'admin' | 'tech_support'>('admin');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = scrollContainerRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior });
+  }, []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messageInputRef = useRef<HTMLInputElement>(null);
   const isInitialLoad = useRef(true);
@@ -146,14 +150,14 @@ export default function AdminChat() {
 
   useEffect(() => {
     if (isInitialLoad.current && cachedMessages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
+      scrollChatToBottom('auto');
       isInitialLoad.current = false;
     }
-  }, [cachedMessages]);
+  }, [cachedMessages, scrollChatToBottom]);
 
   useEffect(() => {
-    if (wsMessages.length > 0) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [wsMessages]);
+    if (wsMessages.length > 0) scrollChatToBottom('smooth');
+  }, [wsMessages, scrollChatToBottom]);
 
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
@@ -167,8 +171,8 @@ export default function AdminChat() {
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   const scrollToBottom = useCallback(() => {
-    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
-  }, []);
+    setTimeout(() => scrollChatToBottom('smooth'), 100);
+  }, [scrollChatToBottom]);
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,7 +285,7 @@ export default function AdminChat() {
   const activeRoom = rooms?.find((r) => r.id === activeRoomId);
 
   return (
-    <div className="h-[calc(100vh-53px)] -m-4 lg:-m-8 flex">
+    <div className="h-[calc(100dvh-61px)] -m-4 lg:-m-8 flex overflow-hidden">
       <div className="w-96 bg-white border-r border-gray-200 flex flex-col">
         <div className="p-5 border-b border-gray-200">
           <h2 className="text-xl font-semibold text-gray-900 mb-1">Чаты с партнёрами</h2>

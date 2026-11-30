@@ -48,6 +48,10 @@ export default function Chat() {
   const [fileError, setFileError] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = scrollContainerRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior });
+  }, []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messageInputRef = useRef<HTMLInputElement>(null);
   const isInitialLoad = useRef(true);
@@ -102,14 +106,14 @@ export default function Chat() {
 
   useEffect(() => {
     if (isInitialLoad.current && cachedMessages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
+      scrollChatToBottom('auto');
       isInitialLoad.current = false;
     }
-  }, [cachedMessages]);
+  }, [cachedMessages, scrollChatToBottom]);
 
   useEffect(() => {
-    if (wsMessages.length > 0) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [wsMessages]);
+    if (wsMessages.length > 0) scrollChatToBottom('smooth');
+  }, [wsMessages, scrollChatToBottom]);
 
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
@@ -123,8 +127,8 @@ export default function Chat() {
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   const scrollToBottom = useCallback(() => {
-    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
-  }, []);
+    setTimeout(() => scrollChatToBottom('smooth'), 100);
+  }, [scrollChatToBottom]);
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
