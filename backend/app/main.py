@@ -18,6 +18,7 @@ from app.api.admin_bitrix_attention import router as admin_bitrix_attention_rout
 from app.api.admin_chat import router as admin_chat_router
 from app.api.admin_clients import router as admin_clients_router
 from app.api.admin_dashboard import router as admin_dashboard_router
+from app.api.admin_emoji import router as admin_emoji_router
 from app.api.admin_finance import router as admin_finance_router
 from app.api.admin_partner_managers import router as admin_partner_managers_router
 from app.api.admin_partners import router as admin_partners_router
@@ -28,6 +29,7 @@ from app.api.bitrix24_integration import router as bitrix24_integration_router
 from app.api.chat import router as chat_router
 from app.api.clients import router as clients_router
 from app.api.dashboard import router as dashboard_router
+from app.api.emoji import router as emoji_router
 from app.api.files import router as files_router
 from app.api.finance import router as finance_router
 from app.api.integration import router as integration_router
@@ -362,6 +364,8 @@ app.include_router(tasks_router, prefix="/api/v1")
 app.include_router(admin_partners_router, prefix="/api/v1")
 app.include_router(admin_partner_managers_router, prefix="/api/v1")
 app.include_router(profile_router, prefix="/api/v1")
+app.include_router(emoji_router, prefix="/api/v1")
+app.include_router(admin_emoji_router, prefix="/api/v1")
 app.include_router(admin_clients_router, prefix="/api/v1")
 app.include_router(admin_analytics_router, prefix="/api/v1")
 app.include_router(training_router, prefix="/api/v1")

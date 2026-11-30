@@ -13,6 +13,7 @@ from app.models.chat_attachment_assignment import ChatAttachmentAssignment
 from app.models.client import Client
 from app.models.client_status_log import ClientStatusLog
 from app.models.court_fee import CourtFee
+from app.models.emoji import CustomEmoji
 from app.models.file_deletion_tombstone import FileDeletionTombstone
 from app.models.file_upload import FileUpload
 from app.models.invite import BootstrapToken, Invite
@@ -45,6 +46,7 @@ __all__ = [
     "Client",
     "ClientStatusLog",
     "CourtFee",
+    "CustomEmoji",
     "FAQ",
     "FileDeletionTombstone",
     "FileUpload",

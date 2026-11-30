@@ -1,4 +1,4 @@
-import { decodeChatText } from '@/app/utils/chatText';
+import { renderChatText } from '@/app/utils/chatText';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Send, Search, Loader2, WifiOff, MessageSquare, Paperclip, FileText, Inbox, X, History, Trash2 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -13,6 +13,9 @@ import {
   ChatMessageData,
 } from '../api/chat';
 import { useWsChat } from '../hooks/useWsChat';
+import { useEmojiMap } from '../hooks/useEmoji';
+import EmojiPicker from '../components/EmojiPicker';
+import { insertAtCursor } from '../utils/emoji';
 import MessageStatus from '../components/ui/MessageStatus';
 import Avatar from '../components/Avatar';
 import { formatTime } from '@/app/utils/formatDate';
@@ -23,6 +26,7 @@ const PAGE_SIZE = 20;
 
 export default function AdminChat() {
   const tz = useTimezone();
+  const emojiByCode = useEmojiMap();
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -34,6 +38,7 @@ export default function AdminChat() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const messageInputRef = useRef<HTMLInputElement>(null);
   const isInitialLoad = useRef(true);
   const queryClient = useQueryClient();
 
@@ -155,6 +160,23 @@ export default function AdminChat() {
     scrollToBottom();
   };
 
+  const handleEmojiPick = useCallback((token: string) => {
+    const input = messageInputRef.current;
+    // Caret input сохраняется и после перехода фокуса в поиск пикера.
+    const { text, caret } = insertAtCursor(
+      inputText,
+      token,
+      input?.selectionStart ?? undefined,
+      input?.selectionEnd ?? undefined,
+    );
+    setInputText(text);
+    sendTyping();
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(caret, caret);
+    });
+  }, [inputText, sendTyping]);
+
   const handleFileSelect = (files: FileList | null) => {
     setFileError('');
     if (!files || files.length === 0) return;
@@ -271,7 +293,7 @@ export default function AdminChat() {
                   <p className="font-medium text-gray-900 truncate">{room.partner_name ?? 'Партнёр'}</p>
                   {room.unread_count > 0 && <span className="bg-red-500 text-white text-xs rounded-full px-2 py-0.5 ml-2 flex-shrink-0">{room.unread_count}</span>}
                 </div>
-                <p className="text-sm text-gray-500 truncate">{decodeChatText(room.last_message ?? 'Нет сообщений')}</p>
+                <p className="text-sm text-gray-500 truncate">{renderChatText(room.last_message ?? 'Нет сообщений', emojiByCode)}</p>
               </div>
             </button>
           ))}
@@ -352,7 +374,7 @@ export default function AdminChat() {
                         </div>
                       )}
                       <div translate="no" className={`rounded-2xl px-4 py-3 ${isAdmin ? 'bg-slate-700 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>
-                        {msg.text ? <p>{decodeChatText(msg.text)}</p> : null}
+                        {msg.text ? <p>{renderChatText(msg.text, emojiByCode)}</p> : null}
                         {renderAttachment(msg, isAdmin)}
                       </div>
                       <div className={`flex items-center gap-0.5 mt-1 ${isAdmin ? 'justify-end' : 'justify-start'}`}>
@@ -421,7 +443,8 @@ export default function AdminChat() {
                 >
                   <Paperclip className="w-5 h-5" />
                 </button>
-                <input type="text" translate="no" value={inputText} onChange={(e) => { setInputText(e.target.value); sendTyping(); }}
+                <EmojiPicker onPick={handleEmojiPick} />
+                <input ref={messageInputRef} type="text" translate="no" value={inputText} onChange={(e) => { setInputText(e.target.value); sendTyping(); }}
                   placeholder="Введите сообщение..."
                   className="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 <button type="submit" disabled={sendMutation.isPending}

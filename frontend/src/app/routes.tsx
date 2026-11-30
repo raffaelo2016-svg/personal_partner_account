@@ -125,6 +125,7 @@ export const router = createBrowserRouter([
           { path: 'chat', lazy: lazyPage(() => import('./pages/AdminChat')) },
           { path: 'documents-inbox', lazy: lazyPage(() => import('./pages/AdminChatDocuments')) },
           { path: 'news', lazy: lazyPage(() => import('./pages/AdminNews')) },
+          { path: 'emoji', lazy: lazyPage(() => import('./pages/AdminEmoji')) },
           { path: 'settings', lazy: lazyPage(() => import('./pages/AdminSettings')) },
           { path: 'profile', lazy: lazyPage(() => import('./pages/Profile')) },
           { path: 'agents', lazy: lazyPage(() => import('./pages/AdminAgents')) },

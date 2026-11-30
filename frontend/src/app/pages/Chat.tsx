@@ -1,4 +1,4 @@
-import { decodeChatText } from '@/app/utils/chatText';
+import { renderChatText } from '@/app/utils/chatText';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Send, User, Bot, Loader2, WifiOff, Paperclip, FileText, X, LifeBuoy, Check } from 'lucide-react';
 import { useInfiniteQuery, useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
@@ -12,6 +12,9 @@ import {
 } from '../api/chat';
 import { useWsChat } from '../hooks/useWsChat';
 import { useMyManager } from '../hooks/useProfile';
+import { useEmojiMap } from '../hooks/useEmoji';
+import EmojiPicker from '../components/EmojiPicker';
+import { insertAtCursor } from '../utils/emoji';
 import MessageStatus from '../components/ui/MessageStatus';
 import Avatar from '../components/Avatar';
 import { formatTime } from '@/app/utils/formatDate';
@@ -35,6 +38,7 @@ function isActiveRoom(room: ChatRoomData): boolean {
 export default function Chat() {
   const tz = useTimezone();
   const { data: manager } = useMyManager();
+  const emojiByCode = useEmojiMap();
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -42,6 +46,7 @@ export default function Chat() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const messageInputRef = useRef<HTMLInputElement>(null);
   const isInitialLoad = useRef(true);
   const queryClient = useQueryClient();
 
@@ -133,6 +138,23 @@ export default function Chat() {
     setInputText('');
     scrollToBottom();
   };
+
+  const handleEmojiPick = useCallback((token: string) => {
+    const input = messageInputRef.current;
+    // Caret input сохраняется и после перехода фокуса в поиск пикера.
+    const { text, caret } = insertAtCursor(
+      inputText,
+      token,
+      input?.selectionStart ?? undefined,
+      input?.selectionEnd ?? undefined,
+    );
+    setInputText(text);
+    sendTyping();
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(caret, caret);
+    });
+  }, [inputText, sendTyping]);
 
   const handleFileSelect = (files: FileList | null) => {
     setFileError('');
@@ -248,7 +270,7 @@ export default function Chat() {
                     <p className="text-xs text-blue-700 truncate">{manager.position}</p>
                   )}
                   <p className="text-sm truncate text-gray-500">
-                    {decodeChatText(room.last_message ?? roomDescription)}
+                    {renderChatText(room.last_message ?? roomDescription, emojiByCode)}
                   </p>
                 </div>
               </button>
@@ -299,7 +321,7 @@ export default function Chat() {
                 <div key={msg.id} className="flex justify-center px-4">
                   <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
                     <Check className="h-3.5 w-3.5 flex-shrink-0" />
-                    <span className="break-words">{decodeChatText(msg.text)}</span>
+                    <span className="break-words">{renderChatText(msg.text, emojiByCode)}</span>
                   </div>
                 </div>
               );
@@ -317,7 +339,7 @@ export default function Chat() {
                 )}
                 <div className="max-w-md">
                   <div translate="no" className={`rounded-2xl px-4 py-3 ${isUser ? 'bg-blue-600 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>
-                    {msg.text ? <p>{decodeChatText(msg.text)}</p> : null}
+                    {msg.text ? <p>{renderChatText(msg.text, emojiByCode)}</p> : null}
                     {renderAttachment(msg, isUser)}
                   </div>
                   <div className={`flex items-center gap-0.5 mt-1 ${isUser ? 'justify-end' : 'justify-start'}`}>
@@ -372,7 +394,8 @@ export default function Chat() {
             >
               <Paperclip className="w-5 h-5" />
             </button>
-            <input type="text" translate="no" value={inputText} onChange={(e) => { setInputText(e.target.value); sendTyping(); }}
+            <EmojiPicker onPick={handleEmojiPick} />
+            <input ref={messageInputRef} type="text" translate="no" value={inputText} onChange={(e) => { setInputText(e.target.value); sendTyping(); }}
               placeholder="Введите сообщение..." className="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <button type="submit" disabled={sendMutation.isPending}
               className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 disabled:opacity-50">
