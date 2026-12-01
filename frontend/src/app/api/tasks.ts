@@ -200,12 +200,41 @@ export async function retryTaskBitrix(id: string): Promise<TaskData> {
   return res.data;
 }
 
-export function taskFileUrl(file: TaskFileData): string {
+/**
+ * Приводит download_url из ответа API к адресу, который axios дополнит baseURL.
+ *
+ * Бэкенд отдаёт путь вместе с префиксом API (/api/v1/tasks/.../download),
+ * а baseURL уже содержит этот префикс, поэтому общую часть убираем —
+ * иначе получится /api/v1/api/v1/tasks/....
+ */
+function taskFileRequestUrl(file: TaskFileData): string {
+  const raw = file.download_url;
   const base = apiClient.defaults.baseURL || '';
-  if (/^https?:\/\//.test(base)) {
-    return new URL(file.download_url, base).toString();
+  const basePath = /^https?:\/\//.test(base) ? new URL(base).pathname : base;
+  const prefix = basePath.replace(/\/+$/, '');
+  if (prefix && raw.startsWith(`${prefix}/`)) {
+    return raw.slice(prefix.length);
   }
-  return file.download_url;
+  return raw;
+}
+
+/**
+ * Скачивает файл задачи с токеном авторизации.
+ *
+ * Обычная ссылка <a href> для этого не годится: браузер открывает адрес API
+ * в новой вкладке без заголовка Authorization, и сервер отвечает
+ * 401 «Not authenticated». Поэтому забираем файл через apiClient и сохраняем сами.
+ */
+export async function downloadTaskFile(file: TaskFileData): Promise<void> {
+  const response = await apiClient.get<Blob>(taskFileRequestUrl(file), { responseType: 'blob' });
+  const objectUrl = URL.createObjectURL(response.data);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = file.original_name || 'document';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
 }
 
 export async function fetchTask(id: string): Promise<TaskDetailData> {

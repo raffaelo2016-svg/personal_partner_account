@@ -33,7 +33,7 @@ import ClientProgressBar from '../components/ClientProgressBar';
 import { useRef } from 'react';
 import { useClient } from '../hooks/useClients';
 import { useClientTaskFiles, useRetryTaskBitrix, useTasks } from '../hooks/useTasks';
-import { taskFileUrl } from '../api/tasks';
+import { DownloadTaskFileButton } from '../components/DownloadTaskFileButton';
 import { fetchClientFiles, retryFileBitrix, uploadFile, type UploadedFileResponse } from '../api/upload';
 import { toast } from 'sonner';
 import { captureError } from '@/app/sentry';
@@ -674,13 +674,7 @@ export default function ClientDetails() {
                           </Link>
                         )}
                       </div>
-                      <a
-                        href={taskFileUrl(file)}
-                        className="p-1.5 text-gray-400 hover:text-blue-600"
-                        title="Скачать"
-                      >
-                        <Download className="w-4 h-4" />
-                      </a>
+                      <DownloadTaskFileButton file={file} />
                     </div>
                   );
                 })}

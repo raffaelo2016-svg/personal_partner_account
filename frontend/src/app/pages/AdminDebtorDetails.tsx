@@ -25,7 +25,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdminClient, useRetryAdminClientBitrix, useUpdateAdminClient } from '@/app/hooks/useClients';
 import { useMe } from '@/app/hooks/useAuth';
 import { useClientTaskFiles } from '../hooks/useTasks';
-import { taskFileUrl } from '../api/tasks';
+import { DownloadTaskFileButton } from '../components/DownloadTaskFileButton';
 import { formatDate, formatDateShort } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import { ALLOWED_FILE_EXTENSIONS, FILE_FORMATS_LABEL, FILE_SIZE_LIMITS_LABEL, formatFileSize, partitionFiles } from '@/app/utils/files';
@@ -851,9 +851,7 @@ export default function AdminDebtorDetails() {
                           </Link>
                         )}
                       </div>
-                      <a href={taskFileUrl(file)} className="p-1.5 text-gray-400 hover:text-blue-600" title="Скачать">
-                        <Download className="w-4 h-4" />
-                      </a>
+                      <DownloadTaskFileButton file={file} />
                     </div>
                   );
                 })}

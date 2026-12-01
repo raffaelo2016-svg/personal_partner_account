@@ -6,7 +6,6 @@ import {
   Calendar,
   CheckCircle,
   Clock,
-  Download,
   File,
   FileImage,
   FileSpreadsheet,
@@ -34,7 +33,8 @@ import {
   useUpdateTask,
   useUploadTaskFile,
 } from '../hooks/useTasks';
-import { taskFileUrl, type TaskDetailData, type TaskEventData, type TaskFileData, type TaskMessageData } from '../api/tasks';
+import { type TaskDetailData, type TaskEventData, type TaskFileData, type TaskMessageData } from '../api/tasks';
+import { DownloadTaskFileButton } from '../components/DownloadTaskFileButton';
 import { formatTaskDeadline, isTaskOverdue } from '../utils/taskDeadline';
 import { isFinalTaskStatus, taskStatusLabel } from '../utils/taskStatus';
 import { formatDateTime } from '../utils/formatDate';
@@ -729,13 +729,10 @@ export default function TaskDetail() {
                           {formatFileSize(file.size)} · {formatDateTime(file.created_at)} · {file.uploader_name}
                         </p>
                       </div>
-                      <a
-                        href={taskFileUrl(file)}
+                      <DownloadTaskFileButton
+                        file={file}
                         className="rounded-lg p-1.5 text-gray-400 hover:bg-white hover:text-blue-600"
-                        title="Скачать"
-                      >
-                        <Download className="h-4 w-4" />
-                      </a>
+                      />
                       {file.can_delete && (
                         <button
                           type="button"

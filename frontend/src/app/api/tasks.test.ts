@@ -2,19 +2,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
+  get: vi.fn(),
 }));
 
 vi.mock('./client', () => ({
   default: {
     post: mocks.post,
-    get: vi.fn(),
+    get: mocks.get,
     put: vi.fn(),
     delete: vi.fn(),
-    defaults: { baseURL: '' },
+    defaults: { baseURL: 'https://finzadorovie.ru/api/v1' },
   },
 }));
 
-import { changeTaskStatus } from './tasks';
+import { changeTaskStatus, downloadTaskFile, type TaskFileData } from './tasks';
 
 describe('changeTaskStatus', () => {
   beforeEach(() => {
@@ -42,5 +43,43 @@ describe('changeTaskStatus', () => {
 
     expect(mocks.post).toHaveBeenNthCalledWith(1, '/tasks/task-1/status', { status: 'in_progress' });
     expect(mocks.post).toHaveBeenNthCalledWith(2, '/tasks/task-1/status', { status: 'done' });
+  });
+});
+
+describe('downloadTaskFile', () => {
+  const file: TaskFileData = {
+    id: 'file-1',
+    task_id: 'task-1',
+    client_id: null,
+    original_name: 'Заявление ПМ.pdf',
+    size: 1024,
+    mime_type: 'application/pdf',
+    created_at: '2026-12-01T06:19:00Z',
+    uploader_id: 'user-1',
+    uploader_name: 'Филиппов М.В.',
+    can_delete: false,
+    download_url: '/api/v1/tasks/task-1/files/file-1/download',
+  };
+
+  let clickedDownload: string | null = null;
+
+  beforeEach(() => {
+    clickedDownload = null;
+    mocks.get.mockReset();
+    mocks.get.mockResolvedValue({ data: new Blob(['pdf'], { type: 'application/pdf' }) });
+    URL.createObjectURL = vi.fn(() => 'blob:mock-url');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clickedDownload = this.download;
+    });
+  });
+
+  it('забирает файл через авторизованный клиент, а не по прямой ссылке', async () => {
+    await downloadTaskFile(file);
+
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+    expect(mocks.get).toHaveBeenCalledWith('/tasks/task-1/files/file-1/download', { responseType: 'blob' });
+    expect(clickedDownload).toBe('Заявление ПМ.pdf');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
   });
 });
