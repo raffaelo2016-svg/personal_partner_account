@@ -4,3 +4,24 @@
 /* Фолбэк палитры для браузеров без oklch()/color-mix() — должен идти последним,
    чтобы непривязанные к слоям правила перекрывали @layer theme. */
 @import './legacy-colors.css';
+
+
+/* Тонкий скроллбар в тёмном меню админки: системный «бегунок» выглядел чужеродно. */
+.admin-nav-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #475569 transparent;
+}
+.admin-nav-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.admin-nav-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 8px 0;
+}
+.admin-nav-scroll::-webkit-scrollbar-thumb {
+  background: #475569;
+  border-radius: 999px;
+}
+.admin-nav-scroll::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}

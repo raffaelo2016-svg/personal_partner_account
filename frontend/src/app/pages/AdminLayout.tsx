@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Outlet, Link, useNavigate, useLocation } from 'react-router';
-import { AlertTriangle, LayoutDashboard, Users, Settings, LogOut, ShieldCheck, Menu, X, CheckSquare, MessageSquare, CreditCard, Inbox, Newspaper, Handshake, Briefcase, UserCircle, Smile } from 'lucide-react';
+import { AlertTriangle, LayoutDashboard, Users, Settings, LogOut, ShieldCheck, Menu, X, CheckSquare, MessageSquare, CreditCard, Inbox, Newspaper, Handshake, Briefcase, UserCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import logo from '@/assets/logo-white.svg';
 import NotificationBell from '../components/NotificationBell';
@@ -66,7 +66,6 @@ export default function AdminLayout() {
     { icon: MessageSquare, label: 'Чат', path: '/admin/chat', badge: unreadCount },
     { icon: Inbox, label: 'Документы из чата', path: '/admin/documents-inbox', badge: chatDocumentsCount?.unassigned ?? 0 },
     { icon: Newspaper, label: 'Новости', path: '/admin/news' },
-    { icon: Smile, label: 'Эмодзи', path: '/admin/emoji' },
     ...(currentUser?.role === 'super_admin'
       ? [{ icon: ShieldCheck, label: 'Админы', path: '/admin/admins' }]
       : []),
@@ -105,7 +104,7 @@ export default function AdminLayout() {
         </div>
       </div>
 
-      <nav className="flex-1 min-h-0 overflow-y-auto p-4 space-y-1">
+      <nav className="admin-nav-scroll flex-1 min-h-0 overflow-y-auto p-4 space-y-1">
         {menuItems.map((item) => {
           const active = isActive(item.path);
           const badge = 'badge' in item ? (item as { badge?: number }).badge : undefined;
