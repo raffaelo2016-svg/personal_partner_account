@@ -64,6 +64,12 @@ def normalize_mime_type(filename: str, content_type: str | None) -> str | None:
         if mime_type in allowed or mime_type in {"", "application/octet-stream"}:
             return MIME_BY_EXTENSION[extension]
         return None
+    # Телефоны и часть файловых менеджеров не сообщают тип файла вовсе
+    # (пустая строка либо application/octet-stream). Расширение уже проверено
+    # по белому списку, содержимое проверит сигнатура — поэтому принимаем файл
+    # и сохраняем канонический MIME вместо отказа.
+    if mime_type in {"", "application/octet-stream"}:
+        return MIME_BY_EXTENSION.get(extension)
     # Keep the existing MIME policy for all previously supported formats.
     return mime_type if mime_type in ALLOWED_MIME_TYPES and mime_type != "audio/mpeg" else None
 
