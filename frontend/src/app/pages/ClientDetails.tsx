@@ -39,6 +39,7 @@ import { toast } from 'sonner';
 import { captureError } from '@/app/sentry';
 import { ALLOWED_FILE_EXTENSIONS, FILE_FORMATS_LABEL, FILE_SIZE_LIMITS_LABEL, partitionFiles } from '@/app/utils/files';
 import { isFileValidationError } from '@/app/utils/uploadQueue';
+import { describeFailedUploads } from '@/app/utils/uploadErrors';
 import { useBulkUpload } from '@/app/hooks/useBulkUpload';
 import UploadProgressBanner from '../components/UploadProgressBanner';
 import UploadPendingList from '../components/UploadPendingList';
@@ -561,6 +562,7 @@ export default function ClientDetails() {
                 done={upload.state.done}
                 percent={upload.state.percent}
                 failedCount={upload.state.failed.length}
+                failures={describeFailedUploads(upload.state.failed)}
                 etaSeconds={upload.state.etaSeconds}
                 onRetry={upload.retry}
                 onDismiss={upload.dismiss}

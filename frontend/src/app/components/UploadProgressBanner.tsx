@@ -1,6 +1,9 @@
 import { AlertCircle, Check, Loader2 } from 'lucide-react';
 
 import { filesCountLabel, pluralFiles } from '@/app/utils/plural';
+import type { UploadFailureInfo } from '@/app/utils/uploadErrors';
+
+const VISIBLE_FAILURES = 3;
 
 interface UploadProgressBannerProps {
   phase: 'idle' | 'uploading' | 'done' | 'partial';
@@ -8,6 +11,8 @@ interface UploadProgressBannerProps {
   done: number;
   percent: number;
   failedCount: number;
+  /** Что именно не прошло и почему — по одному пункту на файл. */
+  failures?: UploadFailureInfo[];
   etaSeconds?: number | null;
   onRetry?: () => void;
   onDismiss?: () => void;
@@ -35,6 +40,7 @@ export default function UploadProgressBanner({
   done,
   percent,
   failedCount,
+  failures = [],
   etaSeconds,
   onRetry,
   onDismiss,
@@ -87,6 +93,21 @@ export default function UploadProgressBanner({
           Загружено {done} из {total}
         </p>
         <p className="mt-0.5 text-[13px] text-amber-700">{failureNote(failedCount)}</p>
+        {failures.length > 0 ? (
+          <ul className="mt-2 space-y-0.5">
+            {failures.slice(0, VISIBLE_FAILURES).map((failure, index) => (
+              <li key={`${failure.name}-${index}`} className="break-words text-xs text-amber-700">
+                <span className="font-medium">{failure.name}</span> — {failure.reason}
+              </li>
+            ))}
+            {failures.length > VISIBLE_FAILURES ? (
+              <li className="text-xs text-amber-700/80">
+                и ещё {failures.length - VISIBLE_FAILURES}{' '}
+                {pluralFiles(failures.length - VISIBLE_FAILURES)}
+              </li>
+            ) : null}
+          </ul>
+        ) : null}
         <div className="mt-3 flex items-center gap-2">
           <button
             type="button"
