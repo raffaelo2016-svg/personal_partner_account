@@ -27,6 +27,7 @@ import {
 import { formatDateShort } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import CaseArbitrLink from '../components/CaseArbitrLink';
+import StatusStageChip from '../components/StatusStageChip';
 
 const NUMBER_FORMATTER = new Intl.NumberFormat('ru-RU');
 
@@ -258,8 +259,11 @@ export default function AdminCaseList() {
                   <div className="min-w-[150px] text-sm text-gray-600 truncate">
                     {client.region || 'Регион не указан'}
                   </div>
-                  <span className={`text-xs px-2 py-1 rounded-md border ${badge}`}>
-                    {getStatusLabel(client.status)}
+                  <span className="flex min-w-[120px] flex-col items-start gap-1">
+                    <StatusStageChip status={client.status} />
+                    <span className={`text-xs px-2 py-1 rounded-md border ${badge}`}>
+                      {getStatusLabel(client.status)}
+                    </span>
                   </span>
                   <div className="ml-auto text-xs text-gray-400 whitespace-nowrap">
                     обновлено {formatDateShort(client.updated_at, tz)}

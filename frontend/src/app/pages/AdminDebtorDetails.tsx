@@ -45,6 +45,7 @@ import DateInput from '../components/ui/DateInput';
 import BitrixSyncStatus from '../components/BitrixSyncStatus';
 import DocumentDeleteButton from '../components/DocumentDeleteButton';
 import ClientVerificationBlock from '../components/ClientVerificationBlock';
+import StatusStageChip from '../components/StatusStageChip';
 import {
   getAllowedTransitions,
   getStatusBadgeClass,
@@ -261,8 +262,11 @@ export default function AdminDebtorDetails() {
               <h1 className="text-3xl font-semibold text-gray-900">
                 {client.full_name.toUpperCase()}
               </h1>
-              <span className={`inline-flex items-center rounded-full border px-3 py-1 text-sm font-medium ${statusColor}`}>
-                {statusLabel}
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <StatusStageChip status={client.status} />
+                <span className={`inline-flex items-center rounded-full border px-3 py-1 text-sm font-medium ${statusColor}`}>
+                  {statusLabel}
+                </span>
               </span>
             </div>
             <p className="text-gray-600">ID: {client.id}</p>
@@ -639,6 +643,9 @@ export default function AdminDebtorDetails() {
           {/* Status */}
           <div className="bg-white rounded-xl border border-gray-200 p-6">
             <h3 className="font-semibold text-gray-900 mb-3">Статус</h3>
+            <div className="mb-2">
+              <StatusStageChip status={client.status} />
+            </div>
             <span className={`inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg border ${statusColor}`}>
               {statusLabel}
             </span>

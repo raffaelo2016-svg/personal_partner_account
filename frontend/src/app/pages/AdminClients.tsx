@@ -12,6 +12,8 @@ import {
   MessageSquare,
   ShieldCheck,
 } from 'lucide-react';
+
+import StatusStageChip from '../components/StatusStageChip';
 import { useState, useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useInfiniteAdminClients } from '../hooks/useClients';
@@ -378,9 +380,12 @@ export default function AdminClients() {
                         ) : null}
                       </td>
                       <td className="px-2 py-3">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full border ${getStatusBadgeClass(client.status, true)}`}>
-                          {getStatusLabel(client.status)}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <StatusStageChip status={client.status} />
+                          <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full border ${getStatusBadgeClass(client.status, true)}`}>
+                            {getStatusLabel(client.status)}
+                          </span>
+                        </div>
                       </td>
                       {canVerify && (
                         <td className="px-2 py-3">
