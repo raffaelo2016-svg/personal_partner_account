@@ -400,20 +400,20 @@ export default function AdminChat() {
                 const isAdmin = msg.sender_type === 'admin';
                 return (
                   <div key={msg.id} className={`flex ${isAdmin ? 'justify-end' : 'justify-start'}`}>
-                    <div className="relative max-w-md group">
-                      {!isAdmin && (
-                        <div className="flex items-center gap-2 mb-1">
-                          <Avatar
-                            src={msg.sender_avatar_url}
-                            name={msg.sender_name}
-                            fallbackText={activeRoom.partner_name}
-                            size="xs"
-                          />
-                          <span className="text-xs text-gray-500">
-                            {msg.sender_name?.trim() || activeRoom.partner_name || 'Партнёр'}
-                          </span>
-                        </div>
-                      )}
+                    <div className={`relative max-w-md group flex flex-col ${isAdmin ? 'items-end' : 'items-start'}`}>
+                      <div className={`mb-1 flex items-center gap-2${isAdmin ? ' flex-row-reverse' : ''}`}>
+                        <Avatar
+                          src={msg.sender_avatar_url}
+                          name={msg.sender_name}
+                          fallbackText={isAdmin ? 'Сотрудник' : activeRoom.partner_name}
+                          size="xs"
+                        />
+                        <span className="max-w-[15rem] truncate text-xs text-gray-500">
+                          {isAdmin
+                            ? (msg.sender_name?.trim() || 'Сотрудник')
+                            : (msg.sender_name?.trim() || activeRoom.partner_name || 'Партнёр')}
+                        </span>
+                      </div>
                       <div translate="no" className={`rounded-2xl px-4 py-3 ${isAdmin ? 'bg-slate-700 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>
                         {msg.text ? <p>{renderChatText(msg.text, emojiByCode)}</p> : null}
                         {renderAttachment(msg, isAdmin)}
