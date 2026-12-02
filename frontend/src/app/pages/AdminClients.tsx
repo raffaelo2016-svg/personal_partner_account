@@ -22,12 +22,20 @@ import {
 } from '../hooks/useClientVerifications';
 import { exportAdminClients } from '../api/clients';
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
-import CustomSelect from '../components/ui/CustomSelect';
+import CustomSelect, { type SelectOptionGroup } from '../components/ui/CustomSelect';
 import { formatDateShort } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import CaseArbitrLink from '../components/CaseArbitrLink';
 import { toast } from 'sonner';
 import { getApiErrorMessage } from '@/app/utils/apiError';
+import {
+  STAGE_LABELS,
+  STAGE_ORDER,
+  STATUS_OPTIONS,
+  STATUS_STAGE,
+  getStatusBadgeClass,
+  getStatusLabel,
+} from '../data/clientStatuses';
 
 export default function AdminClients() {
   const tz = useTimezone();
@@ -121,35 +129,15 @@ export default function AdminClients() {
   const clients = useMemo(() => pages?.pages.flatMap((p) => p.items) ?? [], [pages]);
   const total = pages?.pages[0]?.total ?? 0;
 
-  const getStatusLabel = (status: string) => {
-    const labels: Record<string, string> = {
-      documents_collection: 'Сбор документов',
-      documents_formation: 'Формирование документов',
-      sent_to_court: 'Отправка в суд',
-      documents_decision: 'Документы приняты / не приняты',
-      waiting_hearing: 'Ожидание заседания',
-      restructuring: 'Реструктуризация',
-      auction: 'Торги',
-      realization: 'Реализация',
-      completed: 'Завершено',
-    };
-    return labels[status] || status;
-  };
-
-  const getStatusColor = (status: string) => {
-    const colors: Record<string, string> = {
-      documents_collection: 'bg-blue-100 text-blue-700 border-blue-200',
-      documents_formation: 'bg-indigo-100 text-indigo-700 border-indigo-200',
-      sent_to_court: 'bg-orange-100 text-orange-700 border-orange-200',
-      documents_decision: 'bg-emerald-100 text-emerald-700 border-emerald-200',
-      waiting_hearing: 'bg-cyan-100 text-cyan-700 border-cyan-200',
-      restructuring: 'bg-purple-100 text-purple-700 border-purple-200',
-      auction: 'bg-amber-100 text-amber-700 border-amber-200',
-      realization: 'bg-green-100 text-green-700 border-green-200',
-      completed: 'bg-teal-100 text-teal-700 border-teal-200',
-    };
-    return colors[status] || 'bg-gray-100 text-gray-700 border-gray-200';
-  };
+  const statusFilterGroups: SelectOptionGroup[] = [
+    { label: 'Все', options: [{ value: 'all', label: 'Все статусы' }] },
+    ...STAGE_ORDER.map((stage) => ({
+      label: STAGE_LABELS[stage],
+      options: STATUS_OPTIONS
+        .filter((option) => STATUS_STAGE[option.value] === stage)
+        .map((option) => ({ value: option.value, label: option.label })),
+    })).filter((group) => group.options.length > 0),
+  ];
 
   const fmtDate = (dateStr: string) => formatDateShort(dateStr, tz);
 
@@ -239,18 +227,7 @@ export default function AdminClients() {
                 <CustomSelect
                   value={filterStatus}
                   onChange={setFilterStatus}
-                  options={[
-                    { value: 'all', label: 'Все статусы' },
-                    { value: 'documents_collection', label: 'Сбор документов' },
-                    { value: 'documents_formation', label: 'Формирование документов' },
-                    { value: 'sent_to_court', label: 'Отправка в суд' },
-                    { value: 'documents_decision', label: 'Документы приняты / не приняты' },
-                    { value: 'waiting_hearing', label: 'Ожидание заседания' },
-                    { value: 'restructuring', label: 'Реструктуризация' },
-                    { value: 'auction', label: 'Торги' },
-                    { value: 'realization', label: 'Реализация' },
-                    { value: 'completed', label: 'Завершено' },
-                  ]}
+                  groups={statusFilterGroups}
                 />
               </div>
             </div>
@@ -401,7 +378,7 @@ export default function AdminClients() {
                         ) : null}
                       </td>
                       <td className="px-2 py-3">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full border ${getStatusColor(client.status)}`}>
+                        <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-full border ${getStatusBadgeClass(client.status, true)}`}>
                           {getStatusLabel(client.status)}
                         </span>
                       </td>

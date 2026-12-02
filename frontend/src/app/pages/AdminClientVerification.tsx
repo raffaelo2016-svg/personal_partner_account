@@ -21,12 +21,14 @@ import {
 } from '../hooks/useClientVerifications';
 import { fetchClientFiles } from '../api/upload';
 import {
-  STATUS_BADGE_BORDERED,
-  STATUS_LABELS,
+  STAGE_LABELS,
+  STAGE_ORDER,
   STATUS_OPTIONS,
-  isClientStatus,
+  STATUS_STAGE,
+  getStatusBadgeClass,
+  getStatusLabel,
 } from '../data/clientStatuses';
-import CustomSelect from '../components/ui/CustomSelect';
+import CustomSelect, { type SelectOptionGroup } from '../components/ui/CustomSelect';
 import { formatDateTime } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import { getApiErrorMessage } from '@/app/utils/apiError';
@@ -40,25 +42,20 @@ const DOC_CHECKLIST: { type: string; label: string }[] = [
   { type: 'credit_agreements', label: 'Кредитные договоры' },
 ];
 
-const STATUS_OPTIONS_FOR_FILTER = [
-  { value: '', label: 'Все статусы' },
-  ...STATUS_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
+const STATUS_OPTIONS_FOR_FILTER: SelectOptionGroup[] = [
+  { label: 'Все', options: [{ value: '', label: 'Все статусы' }] },
+  ...STAGE_ORDER.map((stage) => ({
+    label: STAGE_LABELS[stage],
+    options: STATUS_OPTIONS
+      .filter((option) => STATUS_STAGE[option.value] === stage)
+      .map((option) => ({ value: option.value, label: option.label })),
+  })).filter((group) => group.options.length > 0),
 ];
 
 const SORT_OPTIONS = [
   { value: 'oldest', label: 'Сначала старые' },
   { value: 'newest', label: 'Сначала новые' },
 ];
-
-function statusBadgeClass(status: string): string {
-  return isClientStatus(status)
-    ? STATUS_BADGE_BORDERED[status]
-    : 'bg-gray-100 text-gray-700 border-gray-200';
-}
-
-function statusLabel(status: string): string {
-  return isClientStatus(status) ? STATUS_LABELS[status] : status;
-}
 
 export default function AdminClientVerification() {
   const tz = useTimezone();
@@ -253,7 +250,7 @@ export default function AdminClientVerification() {
           <CustomSelect
             value={status}
             onChange={setStatus}
-            options={STATUS_OPTIONS_FOR_FILTER}
+            groups={STATUS_OPTIONS_FOR_FILTER}
             size="sm"
           />
         </div>
@@ -319,9 +316,9 @@ export default function AdminClientVerification() {
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
                       <span
-                        className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${statusBadgeClass(client.status)}`}
+                        className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${getStatusBadgeClass(client.status, true)}`}
                       >
-                        {statusLabel(client.status)}
+                        {getStatusLabel(client.status)}
                       </span>
                       <span className="text-xs text-gray-400">{client.region || 'регион не указан'}</span>
                     </div>
@@ -364,9 +361,9 @@ export default function AdminClientVerification() {
                   <div className="col-span-2">
                     <p className="mb-1 text-xs text-gray-500">Статус</p>
                     <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${statusBadgeClass(selected.status)}`}
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${getStatusBadgeClass(selected.status, true)}`}
                     >
-                      {statusLabel(selected.status)}
+                      {getStatusLabel(selected.status)}
                     </span>
                   </div>
                   <div>

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Settings as SettingsIcon, Bell, Lock, Loader2, Check, X, User, Smile } from 'lucide-react';
+import { Settings as SettingsIcon, Bell, Lock, Loader2, Check, X, User, Smile, ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   fetchSystemSettings,
@@ -12,6 +12,25 @@ import {
 } from '../api/adminSettings';
 import type { SystemSettingData } from '../api/adminSettings';
 import { useMe, useUpdateProfile } from '../hooks/useAuth';
+import { useAdminClientStatuses } from '../hooks/useAdminClientStatuses';
+import {
+  getStatusBadgeClass,
+  getStatusLabel,
+  resolveStatusCatalog,
+  type StatusFlag,
+} from '../data/clientStatuses';
+
+const STATUS_FLAG_LABELS: Record<Exclude<StatusFlag, null>, string> = {
+  action: 'действие',
+  stop: 'стоп',
+  final: 'финал',
+};
+
+const STATUS_FLAG_CLASSES: Record<Exclude<StatusFlag, null>, string> = {
+  action: 'border-amber-200 bg-amber-50 text-amber-700',
+  stop: 'border-red-200 bg-red-50 text-red-700',
+  final: 'border-gray-200 bg-gray-100 text-gray-600',
+};
 
 const SETTING_LABELS: Record<string, { label: string; description: string }> = {
   system_name: { label: 'Название системы', description: '' },
@@ -41,6 +60,19 @@ export default function AdminSettings() {
   const { data: me } = useMe();
   const updateProfile = useUpdateProfile();
   const [fullName, setFullName] = useState('');
+
+  const { data: remoteStatusCatalog } = useAdminClientStatuses();
+  const statusCatalog = useMemo(
+    () => resolveStatusCatalog(remoteStatusCatalog),
+    [remoteStatusCatalog],
+  );
+  const statusStageColumns = useMemo(
+    () => statusCatalog.stages.map((stage) => ({
+      ...stage,
+      statuses: statusCatalog.statuses.filter((status) => status.stage === stage.value),
+    })),
+    [statusCatalog],
+  );
 
   useEffect(() => {
     setFullName(me?.full_name ?? '');
@@ -227,6 +259,65 @@ export default function AdminSettings() {
             <p className="text-sm font-medium text-gray-900">Москва (МСК, UTC+3)</p>
             <p className="mt-1 text-xs text-gray-500">Единый часовой пояс для всех пользователей кабинета</p>
           </div>
+        </div>
+      </div>
+
+
+      {/* Статусы дел */}
+      <div className="bg-white rounded-xl shadow-sm p-6">
+        <div className="flex items-center gap-3 mb-2">
+          <div className="w-10 h-10 bg-teal-100 rounded-lg flex items-center justify-center">
+            <ListChecks className="w-5 h-5 text-teal-600" />
+          </div>
+          <div>
+            <h2 className="text-xl font-semibold text-gray-900">Статусы дел</h2>
+            <p className="text-sm text-gray-600">17 статусов, 5 этапов — справочник</p>
+          </div>
+        </div>
+        <p className="mb-6 text-sm text-gray-600">
+          Этапы идут по порядку дела. Пометки: «действие» — нужны документы или решение,
+          «стоп» — дело остановлено, но обратимо, «финал» — дело закрыто.
+        </p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
+          {statusStageColumns.map((stage) => (
+            <div key={stage.value} className="rounded-xl border border-gray-200 bg-gray-50/40 p-4">
+              <div className="mb-3 flex items-center gap-2">
+                <span
+                  className="h-2.5 w-2.5 flex-none rounded-full"
+                  style={{ backgroundColor: stage.color }}
+                />
+                <h3 className="text-sm font-semibold text-gray-900">{stage.label}</h3>
+                <span className="ml-auto text-xs text-gray-400">{stage.statuses.length}</span>
+              </div>
+              <div className="space-y-3">
+                {stage.statuses.map((status) => {
+                  const targets = statusCatalog.transitions[status.value] ?? [];
+                  return (
+                    <div key={status.value} className="border-t border-gray-200/70 pt-3 first:border-t-0 first:pt-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${getStatusBadgeClass(status.value)}`}>
+                          {status.label}
+                        </span>
+                        {status.flag && (
+                          <span className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium ${STATUS_FLAG_CLASSES[status.flag]}`}>
+                            {STATUS_FLAG_LABELS[status.flag]}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-gray-500">
+                        {status.description}
+                      </p>
+                      <p className="mt-1.5 text-[11px] leading-snug text-gray-400">
+                        {targets.length > 0
+                          ? `Переходы: ${targets.map((target) => getStatusLabel(target)).join(', ')}`
+                          : 'Переходов нет'}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 

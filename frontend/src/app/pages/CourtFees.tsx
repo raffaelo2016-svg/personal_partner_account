@@ -7,6 +7,7 @@ import { useTimezone } from '@/app/contexts/TimezoneContext';
 import PaymentModal from '../components/PaymentModal';
 import CustomSelect from '../components/ui/CustomSelect';
 import type { CourtFeeSummary } from '../api/finance';
+import { getStatusLabel } from '../data/clientStatuses';
 
 const COURT_FEE_FILTERS = [
   { value: 'all', label: 'Все клиенты' },
@@ -201,18 +202,6 @@ export default function CourtFees() {
     paidThisMonth: (summary?.paid_this_month ?? 0) / 100,
   };
 
-  const STATUS_LABELS: Record<string, string> = {
-    documents_collection: 'Сбор документов',
-    documents_formation: 'Формирование документов',
-    sent_to_court: 'Отправка в суд',
-    documents_decision: 'Документы приняты / не приняты',
-    waiting_hearing: 'Ожидание заседания',
-    restructuring: 'Реструктуризация',
-    auction: 'Торги',
-    realization: 'Реализация',
-    completed: 'Завершено',
-  };
-
   const clientDebts = (feesData?.items ?? []).map((f) => ({
     id: f.id,
     clientName: f.client_name ?? 'Клиент',
@@ -223,7 +212,7 @@ export default function CourtFees() {
     addedDate: f.created_at?.split('T')[0] ?? '',
     dueDate: f.due_date,
     paidDate: f.paid_at?.split('T')[0],
-    stage: STATUS_LABELS[f.client_status ?? ''] ?? f.client_status ?? '',
+    stage: getStatusLabel(f.client_status ?? ''),
     courtProcedureDate: f.court_procedure_date ?? null,
   }));
 

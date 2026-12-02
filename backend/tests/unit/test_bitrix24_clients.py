@@ -851,6 +851,65 @@ async def test_deal_without_contact_creates_contact_and_imports_client(db_sessio
 
 
 @pytest.mark.asyncio
+async def test_deal_import_accepts_legacy_client_status(db_session: AsyncSession):
+    """Старый код статуса из CRM не отбрасывает сделку, а приводится к новому."""
+    partner, _ = await _saved_entities(db_session)
+    db_session.add(
+        BitrixEntityMap(
+            member_id="member-stage-4",
+            local_entity_type="partner_smart_process",
+            local_entity_id=partner.id,
+            bitrix_entity_type=f"crm_dynamic_{settings.BITRIX_SMART_PROCESS_ENTITY_TYPE_ID}",
+            bitrix_entity_id="321",
+        )
+    )
+    receipt = BitrixInboundEvent(
+        member_id="member-stage-4",
+        event_key=uuid4().hex,
+        event_name="ONCRMDEALADD",
+        payload_hash=uuid4().hex,
+        remote_entity_type="client_deal",
+        remote_entity_id="953",
+    )
+    db_session.add(receipt)
+    await db_session.flush()
+
+    remote = AsyncMock()
+    remote.call.side_effect = [
+        {
+            "ID": "953",
+            "TITLE": "Клиент: Сидоров Иван Иванович",
+            "CATEGORY_ID": str(CLIENT_DEAL_CATEGORY_ID),
+            "CONTACT_ID": "0",
+            f"PARENT_ID_{settings.BITRIX_SMART_PROCESS_ENTITY_TYPE_ID}": "321",
+            CLIENT_DEAL_FIELDS["client_type"]: "in_court",
+            CLIENT_DEAL_FIELDS["client_status"]: "restructuring",
+        },
+        "1235",
+        {},
+        {
+            "ID": "1235",
+            "LAST_NAME": "Сидоров",
+            "NAME": "Иван",
+            "SECOND_NAME": "Иванович",
+        },
+    ]
+    context = AsyncMock()
+    context.__aenter__.return_value = remote
+    with (
+        patch("app.integrations.bitrix24.clients._installation_token", new=AsyncMock(return_value="token")),
+        patch("app.integrations.bitrix24.clients.Bitrix24Client", return_value=context),
+        patch("app.services.finance_service.create_court_fee_for_client", new=AsyncMock(return_value=None)),
+    ):
+        completed = await process_client_deal_add_event(db_session, receipt)
+
+    imported = await db_session.scalar(select(Client).where(Client.bitrix_deal_id == "953"))
+    assert completed is True
+    assert imported is not None
+    assert imported.status == "plan_execution"
+
+
+@pytest.mark.asyncio
 async def test_support_deal_without_partner_waits_silently(db_session: AsyncSession):
     await _saved_entities(db_session)
     receipt = BitrixInboundEvent(

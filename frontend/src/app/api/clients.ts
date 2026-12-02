@@ -99,6 +99,8 @@ export interface ClientUpdatePayload {
   document_preparation_mode?: DocumentPreparationMode;
   document_generation_data?: DocumentGenerationData;
   status?: string;
+  /** Комментарий к смене статуса (пишется в ClientStatusLog.comment). */
+  comment?: string | null;
   full_name?: string;
   date_of_birth?: string | null;
   passport_series?: string | null;

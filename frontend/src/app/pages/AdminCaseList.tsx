@@ -16,9 +16,12 @@ import { fetchPartners } from '../api/partners';
 import { exportAdminClients } from '../api/clients';
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
 import {
+  STAGE_LABELS,
+  STAGE_ORDER,
   STATUS_BADGE_BORDERED,
-  STATUS_LABELS,
   STATUS_OPTIONS,
+  STATUS_STAGE,
+  getStatusLabel,
   type ClientStatus,
 } from '../data/clientStatuses';
 import { formatDateShort } from '@/app/utils/formatDate';
@@ -69,7 +72,7 @@ export default function AdminCaseList() {
   const total = pages?.pages[0]?.total ?? 0;
 
   const currentStatus = statusParam as ClientStatus | '';
-  const statusLabel = currentStatus ? STATUS_LABELS[currentStatus] ?? currentStatus : 'Все статусы';
+  const statusLabel = currentStatus ? getStatusLabel(currentStatus) : 'Все статусы';
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -97,10 +100,12 @@ export default function AdminCaseList() {
     }
   };
 
-  const statusOptions = [
-    { value: '', label: 'Все статусы' },
-    ...STATUS_OPTIONS.map((s) => ({ value: s.value, label: s.label })),
-  ];
+  const statusGroups = STAGE_ORDER
+    .map((stage) => ({
+      label: STAGE_LABELS[stage],
+      options: STATUS_OPTIONS.filter((option) => STATUS_STAGE[option.value] === stage),
+    }))
+    .filter((group) => group.options.length > 0);
 
   return (
     <div className="space-y-6">
@@ -180,10 +185,15 @@ export default function AdminCaseList() {
                   onChange={(e) => setStatus(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
-                  {statusOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
+                  <option value="">Все статусы</option>
+                  {statusGroups.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.options.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
@@ -249,7 +259,7 @@ export default function AdminCaseList() {
                     {client.region || 'Регион не указан'}
                   </div>
                   <span className={`text-xs px-2 py-1 rounded-md border ${badge}`}>
-                    {STATUS_LABELS[status] ?? client.status}
+                    {getStatusLabel(client.status)}
                   </span>
                   <div className="ml-auto text-xs text-gray-400 whitespace-nowrap">
                     обновлено {formatDateShort(client.updated_at, tz)}

@@ -46,6 +46,17 @@ async def _setup_partner_with_client(client: AsyncClient, setup_db):
     return token, client_id
 
 
+async def _set_status(client_id: str, status: str) -> None:
+    """Поставить статус напрямую в БД, чтобы не строить всю цепочку переходов."""
+    from app.models.client import Client
+    from tests.conftest import async_session_test
+
+    async with async_session_test() as session:
+        obj = await session.get(Client, client_id)
+        obj.status = status
+        await session.commit()
+
+
 def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
@@ -65,14 +76,14 @@ class TestStatusMachine:
         token, client_id = await _setup_partner_with_client(client, setup_db)
         resp = await client.post(
             f"/api/v1/clients/{client_id}/status",
-            json={"status": "realization"},
+            json={"status": "auction"},
             headers=auth(token),
         )
         assert resp.status_code == 400
 
     async def test_chain_transitions(self, client: AsyncClient, setup_db):
         token, client_id = await _setup_partner_with_client(client, setup_db)
-        transitions = ["documents_formation", "sent_to_court", "documents_decision", "waiting_hearing"]
+        transitions = ["documents_formation", "sent_to_court", "case_number_assigned", "waiting_hearing"]
         for status in transitions:
             resp = await client.post(
                 f"/api/v1/clients/{client_id}/status",
@@ -81,6 +92,18 @@ class TestStatusMachine:
             )
             assert resp.status_code == 200
             assert resp.json()["status"] == status
+
+    async def test_legacy_status_code_is_normalized(self, client: AsyncClient, setup_db):
+        """Старый код клиента (realization) приводится к новому (auction)."""
+        token, client_id = await _setup_partner_with_client(client, setup_db)
+        await _set_status(client_id, "realization")
+        resp = await client.post(
+            f"/api/v1/clients/{client_id}/status",
+            json={"status": "completed"},
+            headers=auth(token),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "completed"
 
     async def test_status_history(self, client: AsyncClient, setup_db):
         token, client_id = await _setup_partner_with_client(client, setup_db)
@@ -105,3 +128,82 @@ class TestStatusMachine:
             headers=auth(token),
         )
         assert resp.status_code == 200
+
+
+class TestRequiredComment:
+    """Обязательный комментарий: причина прекращения и требования суда."""
+
+    async def test_proceedings_terminated_requires_comment(self, client: AsyncClient, setup_db):
+        token, client_id = await _setup_partner_with_client(client, setup_db)
+        await _set_status(client_id, "case_number_assigned")
+        resp = await client.post(
+            f"/api/v1/clients/{client_id}/status",
+            json={"status": "proceedings_terminated"},
+            headers=auth(token),
+        )
+        assert resp.status_code == 400
+        assert resp.json()["detail"] == "Укажите причину прекращения"
+
+    async def test_proceedings_terminated_with_comment(self, client: AsyncClient, setup_db):
+        token, client_id = await _setup_partner_with_client(client, setup_db)
+        await _set_status(client_id, "case_number_assigned")
+        resp = await client.post(
+            f"/api/v1/clients/{client_id}/status",
+            json={"status": "proceedings_terminated", "comment": "Мировое с банком"},
+            headers=auth(token),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "proceedings_terminated"
+
+    async def test_application_returned_requires_comment(self, client: AsyncClient, setup_db):
+        token, client_id = await _setup_partner_with_client(client, setup_db)
+        await _set_status(client_id, "sent_to_court")
+        resp = await client.post(
+            f"/api/v1/clients/{client_id}/status",
+            json={"status": "application_returned", "comment": "   "},
+            headers=auth(token),
+        )
+        assert resp.status_code == 400
+        assert resp.json()["detail"] == "Опишите требования суда"
+
+    async def test_left_without_motion_requires_comment(self, client: AsyncClient, setup_db):
+        token, client_id = await _setup_partner_with_client(client, setup_db)
+        await _set_status(client_id, "case_number_assigned")
+        resp = await client.post(
+            f"/api/v1/clients/{client_id}/status",
+            json={"status": "left_without_motion", "comment": ""},
+            headers=auth(token),
+        )
+        assert resp.status_code == 400
+        assert resp.json()["detail"] == "Опишите требования суда"
+
+
+class TestProgress:
+    """Прогресс отдаёт пять этапов, форма ответа прежняя."""
+
+    async def test_progress_has_five_stages(self, client: AsyncClient, setup_db):
+        token, client_id = await _setup_partner_with_client(client, setup_db)
+        resp = await client.get(f"/api/v1/clients/{client_id}/progress", headers=auth(token))
+        assert resp.status_code == 200
+        body = resp.json()
+        assert set(body) == {"overall_percent", "current_status", "stages"}
+        assert len(body["stages"]) == 5
+        assert [stage["id"] for stage in body["stages"]] == [1, 2, 3, 4, 5]
+        assert [stage["title"] for stage in body["stages"]] == [
+            "До суда",
+            "В суде",
+            "Реструктуризация",
+            "Реализация",
+            "Завершено",
+        ]
+        assert body["stages"][0]["status"] == "in_progress"
+        assert body["overall_percent"] == 0
+
+    async def test_progress_completed_is_hundred(self, client: AsyncClient, setup_db):
+        token, client_id = await _setup_partner_with_client(client, setup_db)
+        await _set_status(client_id, "completed")
+        resp = await client.get(f"/api/v1/clients/{client_id}/progress", headers=auth(token))
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["overall_percent"] == 100
+        assert all(stage["status"] == "completed" for stage in body["stages"])

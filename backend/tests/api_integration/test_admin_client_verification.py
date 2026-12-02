@@ -286,7 +286,7 @@ class TestClientVerification:
         beta = await create_client(client, partner_token, full_name="Бета Клиент")
         updated = await client.put(
             f"/api/v1/admin/clients/{beta['id']}",
-            json={"status": "realization"},
+            json={"status": "auction"},
             headers=auth(admin_token),
         )
         assert updated.status_code == 200
@@ -312,7 +312,7 @@ class TestClientVerification:
 
         by_status = await client.get(
             "/api/v1/admin/client-verifications/queue",
-            params={"status": "realization"},
+            params={"status": "auction"},
             headers=auth(verifier_token),
         )
         assert by_status.status_code == 200

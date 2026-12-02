@@ -20,7 +20,7 @@ import {
   Upload,
   FileSpreadsheet,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdminClient, useRetryAdminClientBitrix, useUpdateAdminClient } from '@/app/hooks/useClients';
 import { useMe } from '@/app/hooks/useAuth';
@@ -46,12 +46,14 @@ import BitrixSyncStatus from '../components/BitrixSyncStatus';
 import DocumentDeleteButton from '../components/DocumentDeleteButton';
 import ClientVerificationBlock from '../components/ClientVerificationBlock';
 import {
-  CLIENT_STATUSES,
-  STATUS_LABELS,
+  getAllowedTransitions,
   getStatusBadgeClass,
+  getStatusCommentLabel,
   getStatusLabel,
+  resolveStatusCatalog,
   type ClientStatus,
 } from '../data/clientStatuses';
+import { useAdminClientStatuses } from '../hooks/useAdminClientStatuses';
 
 const DOC_TYPE_LABELS: Record<string, string> = {
   passport: 'Паспорт',
@@ -88,8 +90,6 @@ function getFileIcon(mimeType: string) {
   }
   return FileIcon;
 }
-
-const ALL_STATUSES = CLIENT_STATUSES;
 
 function parseFio(fullName: string) {
   const parts = fullName.trim().split(/\s+/);
@@ -131,7 +131,13 @@ export default function AdminDebtorDetails() {
 
   const [showStatusChange, setShowStatusChange] = useState(false);
   const [newStatus, setNewStatus] = useState('');
+  const [statusComment, setStatusComment] = useState('');
   const [isEditingBankruptcyDate, setIsEditingBankruptcyDate] = useState(false);
+  const { data: remoteStatusCatalog } = useAdminClientStatuses();
+  const statusCatalog = useMemo(
+    () => resolveStatusCatalog(remoteStatusCatalog),
+    [remoteStatusCatalog],
+  );
   const [tempBankruptcyDate, setTempBankruptcyDate] = useState('');
 
   const { data: feesData } = useQuery({
@@ -200,6 +206,22 @@ export default function AdminDebtorDetails() {
   const fio = parseFio(client.full_name);
   const statusLabel = getStatusLabel(client.status);
   const statusColor = getStatusBadgeClass(client.status, true);
+
+  const allowedStatusValues = getAllowedTransitions(client.status, statusCatalog.transitions);
+  const statusGroups = statusCatalog.stages
+    .map((stage) => ({
+      label: stage.label,
+      options: statusCatalog.statuses
+        .filter((status) => status.stage === stage.value && allowedStatusValues.includes(status.value))
+        .map((status) => ({ value: status.value, label: status.label })),
+    }))
+    .filter((group) => group.options.length > 0);
+  const selectedStatusEntry = statusCatalog.statuses.find((status) => status.value === newStatus);
+  const commentRequired = selectedStatusEntry?.comment_required ?? false;
+  const canSaveStatus =
+    Boolean(newStatus) &&
+    newStatus !== client.status &&
+    (!commentRequired || statusComment.trim().length > 0);
   const generatedDocumentCount = new Set(
     clientFiles
       .map((file) => file.document_type)
@@ -208,13 +230,21 @@ export default function AdminDebtorDetails() {
 
   const handleStatusChange = () => {
     if (!newStatus || newStatus === client.status) return;
+    if (commentRequired && !statusComment.trim()) return;
     updateClient.mutate(
-      { id: client.id, data: { status: newStatus as ClientStatus } },
+      {
+        id: client.id,
+        data: {
+          status: newStatus as ClientStatus,
+          comment: statusComment.trim() || undefined,
+        },
+      },
       {
         onSuccess: () => {
           toast.success(`Статус изменён на «${getStatusLabel(newStatus)}»`);
           setShowStatusChange(false);
           setNewStatus('');
+          setStatusComment('');
         },
         onError: () => toast.error('Не удалось изменить статус'),
       },
@@ -227,9 +257,14 @@ export default function AdminDebtorDetails() {
       <div>
         <div className="flex items-start justify-between">
           <div>
-            <h1 className="text-3xl font-semibold text-gray-900 mb-2">
-              {client.full_name.toUpperCase()}
-            </h1>
+            <div className="mb-2 flex flex-wrap items-center gap-3">
+              <h1 className="text-3xl font-semibold text-gray-900">
+                {client.full_name.toUpperCase()}
+              </h1>
+              <span className={`inline-flex items-center rounded-full border px-3 py-1 text-sm font-medium ${statusColor}`}>
+                {statusLabel}
+              </span>
+            </div>
             <p className="text-gray-600">ID: {client.id}</p>
           </div>
         </div>
@@ -611,7 +646,8 @@ export default function AdminDebtorDetails() {
             {!showStatusChange ? (
               <button
                 onClick={() => {
-                  setNewStatus(client.status);
+                  setNewStatus('');
+                  setStatusComment('');
                   setShowStatusChange(true);
                 }}
                 className="mt-4 w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-700 hover:bg-gray-100 transition-colors flex items-center justify-center gap-2"
@@ -623,19 +659,61 @@ export default function AdminDebtorDetails() {
               <div className="mt-4 space-y-3">
                 <CustomSelect
                   value={newStatus}
-                  onChange={setNewStatus}
-                  options={ALL_STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
+                  onChange={(value) => {
+                    setNewStatus(value);
+                    setStatusComment('');
+                  }}
+                  groups={statusGroups}
+                  placeholder="Выберите новый статус"
                 />
+                {statusGroups.length === 0 && (
+                  <p className="text-xs text-gray-500">
+                    Из текущего статуса нет доступных переходов.
+                  </p>
+                )}
+                {selectedStatusEntry && (
+                  <div className="rounded-lg bg-gray-50 p-3">
+                    <p className="text-xs leading-relaxed text-gray-600">
+                      {selectedStatusEntry.description}
+                    </p>
+                  </div>
+                )}
+                {commentRequired && (
+                  <div>
+                    <label
+                      htmlFor="status-comment"
+                      className="mb-1 block text-sm font-medium text-gray-700"
+                    >
+                      {getStatusCommentLabel(newStatus)}{' '}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <textarea
+                      id="status-comment"
+                      value={statusComment}
+                      onChange={(event) => setStatusComment(event.target.value)}
+                      rows={3}
+                      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                      placeholder={getStatusCommentLabel(newStatus)}
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      Без комментария сохранить статус нельзя.
+                    </p>
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <button
                     onClick={handleStatusChange}
-                    disabled={updateClient.isPending || newStatus === client.status}
+                    disabled={updateClient.isPending || !canSaveStatus}
                     className="flex-1 px-3 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 transition-colors disabled:opacity-50"
                   >
                     {updateClient.isPending ? 'Сохранение...' : 'Сохранить'}
                   </button>
                   <button
-                    onClick={() => setShowStatusChange(false)}
+                    onClick={() => {
+                      setShowStatusChange(false);
+                      setNewStatus('');
+                      setStatusComment('');
+                    }}
                     className="px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 transition-colors"
                   >
                     Отмена

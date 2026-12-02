@@ -125,7 +125,7 @@ export default function ClientProgress() {
     },
     {
       id: 5,
-      title: 'Ожидание заседания',
+      title: 'Назначено заседание',
       icon: Clock,
       color: 'cyan',
       steps: [

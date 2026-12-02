@@ -12,10 +12,9 @@ import {
 } from 'lucide-react';
 import { fetchCasesAnalytics } from '../api/adminAnalytics';
 import {
-  STATUS_BADGE_BORDERED,
-  STATUS_DOT_CLASSES,
-  STATUS_LABELS,
-  type ClientStatus,
+  getStatusBadgeClass,
+  getStatusDotClass,
+  getStatusLabel,
 } from '../data/clientStatuses';
 
 const NUMBER_FORMATTER = new Intl.NumberFormat('ru-RU');
@@ -146,10 +145,9 @@ export default function AdminCases() {
           </div>
           <div className="divide-y divide-gray-100">
             {data.by_status.map((row) => {
-              const status = row.status as ClientStatus;
-              const label = STATUS_LABELS[status] ?? row.status;
-              const badge = STATUS_BADGE_BORDERED[status] ?? 'bg-gray-100 text-gray-700 border-gray-200';
-              const dot = STATUS_DOT_CLASSES[status] ?? 'bg-gray-400';
+              const label = getStatusLabel(row.status);
+              const badge = getStatusBadgeClass(row.status, true);
+              const dot = getStatusDotClass(row.status);
               const share = Math.round((row.count / total) * 100);
               return (
                 <Link

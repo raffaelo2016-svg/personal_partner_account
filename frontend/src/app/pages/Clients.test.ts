@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { clientFormSchema } from '../schemas/client';
-import { getStatusLabel, getStatusBadgeColor, getStatusDotColor, STATUS_LABELS } from '../data/statusMaps';
+import {
+  ALLOWED_TRANSITIONS,
+  BEFORE_COURT_STATUSES,
+  CLIENT_STATUSES,
+  COMPLETED_STATUSES,
+  IN_COURT_STATUSES,
+  LEGACY_PROGRESS_INDEX,
+  STATUS_LABELS,
+  getAllowedTransitions,
+  getCategoryLabel,
+  getStatusBadgeClass,
+  getStatusDotClass,
+  getStatusLabel,
+  getStatusStage,
+  type ClientStatus,
+} from '../data/clientStatuses';
 
 // ══════════════════════════════════════════════════════════
 // 1. ZOD SCHEMA — clientFormSchema
@@ -42,7 +57,7 @@ describe('clientFormSchema', () => {
 });
 
 // ══════════════════════════════════════════════════════════
-// 2. STATUS MAPS — labels, colors
+// 2. STATUS CATALOG — labels, stages, colors
 // ══════════════════════════════════════════════════════════
 
 describe('getStatusLabel', () => {
@@ -50,14 +65,28 @@ describe('getStatusLabel', () => {
     ['documents_collection', 'Сбор документов'],
     ['documents_formation', 'Формирование документов'],
     ['sent_to_court', 'Отправка в суд'],
-    ['documents_decision', 'Документы приняты / не приняты'],
-    ['waiting_hearing', 'Ожидание заседания'],
-    ['restructuring', 'Реструктуризация'],
+    ['case_number_assigned', 'Присвоен номер'],
+    ['left_without_motion', 'Без движения'],
+    ['application_returned', 'Заявление возвращено'],
+    ['waiting_hearing', 'Назначено заседание'],
+    ['hearing_postponed', 'Перенос заседания'],
+    ['local_settlement', 'Локальное мировое'],
+    ['proceedings_terminated', 'Производство прекращено'],
+    ['creditors_plans_approved', 'Соб. кред. утверждение планов'],
+    ['plan_approved_by_court', 'Утв. плана в суде'],
+    ['plan_execution', 'Выполнение плана РД'],
+    ['creditors_to_realization', 'Соб. кред. переход в РИ'],
+    ['excluded_from_mass', 'Исключение КМ'],
     ['auction', 'Торги'],
-    ['realization', 'Реализация'],
     ['completed', 'Завершено'],
   ])('maps %s → %s', (status, label) => {
     expect(getStatusLabel(status)).toBe(label);
+  });
+
+  it('maps legacy codes through the catalog aliases', () => {
+    expect(getStatusLabel('documents_decision')).toBe('Присвоен номер');
+    expect(getStatusLabel('restructuring')).toBe('Выполнение плана РД');
+    expect(getStatusLabel('realization')).toBe('Торги');
   });
 
   it('returns raw status for unknown', () => {
@@ -69,35 +98,57 @@ describe('getStatusLabel', () => {
   });
 });
 
-describe('getStatusBadgeColor', () => {
-  it('returns color for known status', () => {
-    expect(getStatusBadgeColor('documents_collection')).toContain('bg-blue');
+describe('getStatusBadgeClass', () => {
+  it('colors before-court statuses blue', () => {
+    expect(getStatusBadgeClass('documents_collection')).toContain('bg-blue');
+  });
+
+  it('colors court statuses purple', () => {
+    expect(getStatusBadgeClass('waiting_hearing')).toContain('bg-purple');
+  });
+
+  it('colors restructuring statuses teal', () => {
+    expect(getStatusBadgeClass('plan_execution')).toContain('bg-teal');
+  });
+
+  it('colors realization statuses amber', () => {
+    expect(getStatusBadgeClass('auction')).toContain('bg-amber');
+  });
+
+  it('colors action statuses amber', () => {
+    expect(getStatusBadgeClass('left_without_motion')).toContain('bg-amber');
+    expect(getStatusBadgeClass('hearing_postponed')).toContain('bg-amber');
+  });
+
+  it('colors stop statuses red', () => {
+    expect(getStatusBadgeClass('proceedings_terminated')).toContain('bg-red');
   });
 
   it('returns gray for unknown status', () => {
-    expect(getStatusBadgeColor('xxx')).toContain('bg-gray');
+    expect(getStatusBadgeClass('xxx')).toContain('bg-gray');
   });
 });
 
-describe('getStatusDotColor', () => {
+describe('getStatusDotClass', () => {
   it('returns dot color for known status', () => {
-    expect(getStatusDotColor('auction')).toContain('bg-amber');
+    expect(getStatusDotClass('auction')).toContain('bg-amber');
+  });
+
+  it('returns red for stop status', () => {
+    expect(getStatusDotClass('proceedings_terminated')).toContain('bg-red');
   });
 
   it('returns gray for unknown', () => {
-    expect(getStatusDotColor('xxx')).toContain('bg-gray');
+    expect(getStatusDotClass('xxx')).toContain('bg-gray');
   });
 });
 
 describe('STATUS_LABELS completeness', () => {
-  const ALL_STATUSES = [
-    'documents_collection', 'documents_formation', 'sent_to_court',
-    'documents_decision', 'waiting_hearing', 'restructuring', 'auction', 'realization', 'completed',
-  ];
-
-  it('has labels for all 9 statuses', () => {
-    for (const s of ALL_STATUSES) {
-      expect(STATUS_LABELS[s]).toBeTruthy();
+  it('has labels for all 17 statuses', () => {
+    expect(Object.keys(STATUS_LABELS)).toHaveLength(17);
+    expect(CLIENT_STATUSES).toHaveLength(17);
+    for (const status of CLIENT_STATUSES) {
+      expect(STATUS_LABELS[status]).toBeTruthy();
     }
   });
 });
@@ -107,50 +158,59 @@ describe('STATUS_LABELS completeness', () => {
 // ══════════════════════════════════════════════════════════
 
 describe('category classification', () => {
-  const BEFORE_COURT = ['documents_collection', 'documents_formation', 'sent_to_court', 'documents_decision'];
-  const IN_COURT = ['waiting_hearing', 'restructuring', 'auction'];
-  const COMPLETED = ['realization', 'completed'];
-
-  function getCategory(status: string): string {
-    if (BEFORE_COURT.includes(status)) return 'before_court';
-    if (IN_COURT.includes(status)) return 'in_court';
-    if (COMPLETED.includes(status)) return 'completed';
-    return 'unknown';
-  }
+  it('splits statuses into the three legacy categories', () => {
+    expect(BEFORE_COURT_STATUSES).toEqual([
+      'documents_collection',
+      'documents_formation',
+      'sent_to_court',
+    ]);
+    expect(IN_COURT_STATUSES).toContain('waiting_hearing');
+    expect(IN_COURT_STATUSES).toContain('plan_execution');
+    expect(COMPLETED_STATUSES).toContain('auction');
+    expect(COMPLETED_STATUSES).toContain('completed');
+    expect(BEFORE_COURT_STATUSES.length + IN_COURT_STATUSES.length + COMPLETED_STATUSES.length)
+      .toBe(CLIENT_STATUSES.length);
+  });
 
   it.each([
     ['documents_collection', 'before_court'],
-    ['documents_formation', 'before_court'],
     ['sent_to_court', 'before_court'],
-    ['documents_decision', 'before_court'],
-    ['waiting_hearing', 'in_court'],
-    ['restructuring', 'in_court'],
-    ['auction', 'in_court'],
-    ['realization', 'completed'],
+    ['case_number_assigned', 'court'],
+    ['waiting_hearing', 'court'],
+    ['plan_execution', 'restructuring'],
+    ['auction', 'realization'],
     ['completed', 'completed'],
-  ])('%s → %s', (status, category) => {
-    expect(getCategory(status)).toBe(category);
+  ])('%s belongs to %s stage', (status, stage) => {
+    expect(getStatusStage(status)).toBe(stage);
   });
 
-  it('unknown status → unknown', () => {
-    expect(getCategory('xxx')).toBe('unknown');
+  it('maps stages to the three legacy category labels', () => {
+    expect(getCategoryLabel('documents_collection')).toBe('ДО подачи в суд');
+    expect(getCategoryLabel('waiting_hearing')).toBe('УЖЕ в суде');
+    expect(getCategoryLabel('auction')).toBe('Завершено');
+    expect(getCategoryLabel('completed')).toBe('Завершено');
+  });
+
+  it('keeps legacy codes visible in categories', () => {
+    expect(getCategoryLabel('documents_decision')).toBe('УЖЕ в суде');
+    expect(getCategoryLabel('realization')).toBe('Завершено');
+  });
+
+  it('unknown status → dash', () => {
+    expect(getCategoryLabel('xxx')).toBe('—');
   });
 });
 
 // ══════════════════════════════════════════════════════════
-// 4. PROGRESS CALCULATION
+// 4. LEGACY EIGHT-STEP PROGRESS
 // ══════════════════════════════════════════════════════════
 
-describe('progress calculation', () => {
-  const STATUS_ORDER = [
-    'documents_collection', 'documents_formation', 'sent_to_court',
-    'documents_decision', 'waiting_hearing', 'restructuring', 'auction', 'realization', 'completed',
-  ];
+describe('legacy progress calculation', () => {
   const STAGE_COUNT = 8;
 
   function calculateProgress(currentStatus: string): number {
-    const idx = STATUS_ORDER.indexOf(currentStatus);
-    if (idx < 0) return 0;
+    const idx = LEGACY_PROGRESS_INDEX[currentStatus];
+    if (idx === undefined) return 0;
     // «Завершено» — терминальный статус: все восемь этапов пройдены.
     if (currentStatus === 'completed') return 100;
     return ((idx + 0.5) / STAGE_COUNT) * 100;
@@ -164,8 +224,9 @@ describe('progress calculation', () => {
     expect(calculateProgress('waiting_hearing')).toBeCloseTo(56.25, 1);
   });
 
-  it('last stage → ~93.75%', () => {
-    expect(calculateProgress('realization')).toBeCloseTo(93.75, 1);
+  it('realization stage → ~81.25%', () => {
+    expect(calculateProgress('realization')).toBeCloseTo(81.25, 1);
+    expect(calculateProgress('auction')).toBeCloseTo(81.25, 1);
   });
 
   it('completed → 100%', () => {
@@ -176,10 +237,18 @@ describe('progress calculation', () => {
     expect(calculateProgress('nonexistent')).toBe(0);
   });
 
-  it('monotonically increasing', () => {
-    const values = STATUS_ORDER.map(calculateProgress);
+  it('keeps every catalog status on the 0..7 scale', () => {
+    for (const status of CLIENT_STATUSES) {
+      const index = LEGACY_PROGRESS_INDEX[status];
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(index).toBeLessThanOrEqual(7);
+    }
+  });
+
+  it('is non-decreasing across the catalog order', () => {
+    const values = CLIENT_STATUSES.map(calculateProgress);
     for (let i = 1; i < values.length; i++) {
-      expect(values[i]).toBeGreaterThan(values[i - 1]);
+      expect(values[i]).toBeGreaterThanOrEqual(values[i - 1]);
     }
   });
 });
@@ -315,24 +384,12 @@ describe('pages flatten', () => {
 });
 
 // ══════════════════════════════════════════════════════════
-// 11. STATUS TRANSITIONS (client-side knowledge)
+// 11. STATUS TRANSITIONS (catalog fallback)
 // ══════════════════════════════════════════════════════════
 
 describe('status transitions validity', () => {
-  const TRANSITIONS: Record<string, string[]> = {
-    documents_collection: ['documents_formation'],
-    documents_formation: ['sent_to_court', 'documents_collection'],
-    sent_to_court: ['documents_decision', 'documents_formation'],
-    documents_decision: ['waiting_hearing', 'sent_to_court'],
-    waiting_hearing: ['restructuring', 'documents_decision'],
-    restructuring: ['auction', 'waiting_hearing'],
-    auction: ['realization', 'restructuring'],
-    realization: ['auction', 'completed'],
-    completed: ['realization'],
-  };
-
   function canTransition(from: string, to: string): boolean {
-    return (TRANSITIONS[from] ?? []).includes(to);
+    return getAllowedTransitions(from).includes(to as ClientStatus);
   }
 
   it('documents_collection → documents_formation allowed', () => {
@@ -343,20 +400,20 @@ describe('status transitions validity', () => {
     expect(canTransition('documents_collection', 'sent_to_court')).toBe(false);
   });
 
-  it('realization → auction allowed (rollback)', () => {
-    expect(canTransition('realization', 'auction')).toBe(true);
+  it('waiting_hearing → creditors_plans_approved allowed', () => {
+    expect(canTransition('waiting_hearing', 'creditors_plans_approved')).toBe(true);
   });
 
-  it('realization → documents_collection NOT allowed', () => {
-    expect(canTransition('realization', 'documents_collection')).toBe(false);
+  it('plan_execution → completed allowed', () => {
+    expect(canTransition('plan_execution', 'completed')).toBe(true);
   });
 
-  it('realization → completed allowed', () => {
-    expect(canTransition('realization', 'completed')).toBe(true);
+  it('auction → excluded_from_mass allowed (rollback)', () => {
+    expect(canTransition('auction', 'excluded_from_mass')).toBe(true);
   });
 
-  it('completed → realization allowed (reopen)', () => {
-    expect(canTransition('completed', 'realization')).toBe(true);
+  it('completed → auction allowed (reopen)', () => {
+    expect(canTransition('completed', 'auction')).toBe(true);
   });
 
   it('completed → documents_collection NOT allowed', () => {
@@ -364,16 +421,17 @@ describe('status transitions validity', () => {
   });
 
   it('every status has at least one transition', () => {
-    for (const [status, targets] of Object.entries(TRANSITIONS)) {
-      expect(targets.length).toBeGreaterThanOrEqual(1);
+    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(17);
+    for (const status of CLIENT_STATUSES) {
+      expect(ALLOWED_TRANSITIONS[status].length).toBeGreaterThanOrEqual(1);
     }
   });
 
   it('all transition targets are valid statuses', () => {
-    const allStatuses = new Set(Object.keys(TRANSITIONS));
-    for (const targets of Object.values(TRANSITIONS)) {
-      for (const t of targets) {
-        expect(allStatuses.has(t)).toBe(true);
+    const allStatuses = new Set<string>(CLIENT_STATUSES);
+    for (const targets of Object.values(ALLOWED_TRANSITIONS)) {
+      for (const target of targets) {
+        expect(allStatuses.has(target)).toBe(true);
       }
     }
   });

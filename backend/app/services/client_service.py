@@ -5,11 +5,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import NotFound
 from app.models.client import Client
 from app.models.client_verification import ClientVerification
+from app.models.enums import ClientStage
 from app.models.notification import Notification
 from app.models.partner import Partner
 from app.models.user import User
 from app.schemas.client import ClientCreate, ClientRead, ClientStats, ClientUpdate, ClientVerificationRead
 from app.services.audit import audit_log
+from app.services.status_catalog import statuses_of_stage
 
 logger = structlog.get_logger()
 
@@ -65,11 +67,20 @@ async def _get_partner_id_for_user(session: AsyncSession, user_id: str) -> str:
     return str(partner.id)
 
 
-BEFORE_COURT_STATUSES = ["documents_collection", "documents_formation", "sent_to_court", "documents_decision"]
-IN_COURT_STATUSES = ["waiting_hearing", "restructuring", "auction"]
-# «Реализация» исторически считается завершённой стадией в аналитике;
-# новый явный статус «Завершено» добавлен рядом, без сброса старых цифр.
-COMPLETED_STATUSES = ["realization", "completed"]
+# Категории клиентов выводятся из этапов каталога статусов, чтобы не
+# дублировать списки кодов. Имена оставлены прежними: они импортируются
+# аналитикой, дашбордом и партнёрским сервисом.
+BEFORE_COURT_STATUSES = [status.value for status in statuses_of_stage(ClientStage.BEFORE_COURT)]
+# «В суде» в фильтрах и группах — всё, что после подачи и до финала: сам суд,
+# реструктуризация и реализация. Иначе половина дел выпадала бы из трёх групп.
+IN_COURT_STATUSES = [
+    status.value
+    for stage in (ClientStage.COURT, ClientStage.RESTRUCTURING, ClientStage.REALIZATION)
+    for status in statuses_of_stage(stage)
+]
+# «Завершено» — отдельный финальный статус: реализация больше не считается
+# завершённой стадией (для неё есть этап «Реализация»).
+COMPLETED_STATUSES = [status.value for status in statuses_of_stage(ClientStage.COMPLETED)]
 
 
 def _checked_exists():
@@ -369,6 +380,42 @@ async def retry_client_bitrix_sync(
     return reads[0]
 
 
+async def _apply_status_change(
+    session: AsyncSession,
+    client_id: str,
+    requested_status: object,
+    user_id: str | None,
+    *,
+    comment: str | None = None,
+    partner_id: str | None = None,
+) -> None:
+    """Проводит смену статуса через статус-машину, если статус действительно меняется."""
+    from app.core.exceptions import BadRequest
+    from app.services.status_catalog import normalize_status
+    from app.services.status_machine import change_status
+
+    raw = requested_status.value if hasattr(requested_status, "value") else str(requested_status)
+    target = normalize_status(raw)
+    if target is None:
+        raise BadRequest(f"Неизвестный статус: {raw}")
+
+    client = await session.get(Client, client_id)
+    current = normalize_status(client.status) if client is not None else None
+    if target == current:
+        return
+    if not user_id:
+        raise BadRequest("Смена статуса без пользователя невозможна")
+
+    await change_status(
+        session,
+        client_id,
+        target.value,
+        user_id,
+        comment=comment,
+        partner_id=partner_id,
+    )
+
+
 async def update_client(
     session: AsyncSession,
     client_id: str,
@@ -376,6 +423,7 @@ async def update_client(
     *,
     partner_id: str | None = None,
     with_verification: bool = False,
+    user_id: str | None = None,
 ) -> ClientRead:
     client = await session.get(Client, client_id)
     if not client or client.deleted_at is not None:
@@ -384,6 +432,10 @@ async def update_client(
         raise NotFound("Client not found")
 
     update_data = data.model_dump(exclude_unset=True)
+    # Статус меняем только через статус-машину: она проверяет допустимость
+    # перехода, требует комментарий для остановок и пишет историю.
+    requested_status = update_data.pop("status", None)
+    status_comment = update_data.pop("comment", None)
     if preparation_mode := update_data.get("document_preparation_mode"):
         update_data["document_preparation_mode"] = preparation_mode.value
     if client_type := update_data.get("type"):
@@ -396,6 +448,17 @@ async def update_client(
     case_number_changed = "case_number" in update_data and client.case_number != previous_case_number
 
     await session.flush()
+
+    if requested_status is not None:
+        await _apply_status_change(
+            session,
+            client_id,
+            requested_status,
+            user_id,
+            comment=status_comment,
+            partner_id=partner_id,
+        )
+        await session.flush()
 
     partner = await session.get(Partner, client.partner_id)
 

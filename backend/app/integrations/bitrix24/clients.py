@@ -20,9 +20,10 @@ from app.integrations.bitrix24.token_storage import decrypt_token
 from app.models.bitrix_installation import BitrixInstallation
 from app.models.bitrix_sync import BitrixEntityMap, BitrixInboundEvent, BitrixOutboxOperation
 from app.models.client import Client
-from app.models.enums import ClientStatus, ClientType
+from app.models.enums import ClientType
 from app.models.partner import Partner
 from app.services.audit import audit_log
+from app.services.status_catalog import normalize_status
 
 logger = structlog.get_logger()
 
@@ -373,7 +374,7 @@ def _remote_full_name(contact: dict[str, Any]) -> str:
     )
 
 
-def _valid_enum_value(value: Any, enum_type: type[ClientType] | type[ClientStatus]) -> str | None:
+def _valid_enum_value(value: Any, enum_type: type[ClientType]) -> str | None:
     candidate = str(value or "").strip()
     return candidate if candidate in {item.value for item in enum_type} else None
 
@@ -744,7 +745,9 @@ async def process_client_deal_add_event(db: AsyncSession, receipt: BitrixInbound
 
     full_name = _remote_full_name(contact)
     client_type = _valid_enum_value(deal.get(CLIENT_DEAL_FIELDS["client_type"]), ClientType)
-    client_status = _valid_enum_value(deal.get(CLIENT_DEAL_FIELDS["client_status"]), ClientStatus)
+    # Старые коды из CRM (documents_decision, restructuring, realization)
+    # приводим к новым через алиасы, а не отбрасываем сделку.
+    client_status = normalize_status(deal.get(CLIENT_DEAL_FIELDS["client_status"]))
     if not full_name:
         return await _mark_current_state_failure(db, receipt, "CLIENT_NAME_REQUIRED")
     if client_type is None:
@@ -756,7 +759,7 @@ async def process_client_deal_add_event(db: AsyncSession, receipt: BitrixInbound
     client = Client(
         partner_id=partner.id,
         type=client_type,
-        status=client_status,
+        status=client_status.value,
         full_name=full_name[:255],
         date_of_birth=_parse_date(contact.get("BIRTHDATE")),
         phone=_first_communication(contact.get("PHONE"), max_length=20),

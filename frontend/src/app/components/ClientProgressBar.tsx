@@ -1,24 +1,12 @@
 import { FileText, FileCog, Send, Gavel, Clock, RefreshCw, Scale, Target, CheckCircle } from 'lucide-react';
-
-const STATUS_ORDER = [
-  'documents_collection',
-  'documents_formation',
-  'sent_to_court',
-  'documents_decision',
-  'waiting_hearing',
-  'restructuring',
-  'auction',
-  'realization',
-  // Терминальный статус: для него все восемь этапов считаются пройденными.
-  'completed',
-];
+import { LEGACY_PROGRESS_INDEX } from '../data/clientStatuses';
 
 const STAGE_DEFS = [
   { key: 'documents_collection', title: 'Сбор документов', icon: FileText, activeGradient: 'from-blue-400 to-blue-600', activeShadow: 'shadow-blue-500/50', activeGlow: 'shadow-blue-400/30' },
   { key: 'documents_formation', title: 'Формирование документов', icon: FileCog, activeGradient: 'from-indigo-400 to-indigo-600', activeShadow: 'shadow-indigo-500/50', activeGlow: 'shadow-indigo-400/30' },
   { key: 'sent_to_court', title: 'Отправка в суд', icon: Send, activeGradient: 'from-orange-400 to-orange-600', activeShadow: 'shadow-orange-500/50', activeGlow: 'shadow-orange-400/30' },
   { key: 'documents_decision', title: 'Документы приняты / не приняты', icon: Gavel, activeGradient: 'from-emerald-400 to-emerald-600', activeShadow: 'shadow-emerald-500/50', activeGlow: 'shadow-emerald-400/30' },
-  { key: 'waiting_hearing', title: 'Ожидание заседания', icon: Clock, activeGradient: 'from-cyan-400 to-cyan-600', activeShadow: 'shadow-cyan-500/50', activeGlow: 'shadow-cyan-400/30' },
+  { key: 'waiting_hearing', title: 'Назначено заседание', icon: Clock, activeGradient: 'from-cyan-400 to-cyan-600', activeShadow: 'shadow-cyan-500/50', activeGlow: 'shadow-cyan-400/30' },
   { key: 'restructuring', title: 'Реструктуризация', icon: RefreshCw, activeGradient: 'from-purple-400 to-purple-600', activeShadow: 'shadow-purple-500/50', activeGlow: 'shadow-purple-400/30' },
   { key: 'auction', title: 'Торги', icon: Scale, activeGradient: 'from-amber-400 to-amber-600', activeShadow: 'shadow-amber-500/50', activeGlow: 'shadow-amber-400/30' },
   { key: 'realization', title: 'Реализация', icon: Target, activeGradient: 'from-green-400 to-green-600', activeShadow: 'shadow-green-500/50', activeGlow: 'shadow-green-400/30' },
@@ -29,7 +17,10 @@ interface Props {
 }
 
 export default function ClientProgressBar({ currentStatus }: Props) {
-  const currentIndex = STATUS_ORDER.indexOf(currentStatus);
+  // Новые коды раскладываются на прежнюю восьмишаговую шкалу.
+  // «Завершено» — терминальный статус: все восемь этапов пройдены.
+  const legacyIndex = LEGACY_PROGRESS_INDEX[currentStatus] ?? -1;
+  const currentIndex = currentStatus === 'completed' ? STAGE_DEFS.length : legacyIndex;
 
   const stages = STAGE_DEFS.map((def, idx) => {
     let status: 'completed' | 'in-progress' | 'pending';

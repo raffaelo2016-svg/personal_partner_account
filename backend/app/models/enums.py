@@ -18,15 +18,42 @@ class DocumentPreparationMode(StrEnum):
     PARTNER = "partner"
 
 
+class ClientStage(StrEnum):
+    """Этап дела. Вычисляется из статуса, в базе отдельного поля нет."""
+
+    BEFORE_COURT = "before_court"
+    COURT = "court"
+    RESTRUCTURING = "restructuring"
+    REALIZATION = "realization"
+    COMPLETED = "completed"
+
+
 class ClientStatus(StrEnum):
+    """17 бизнес-статусов клиента, порядок — как в docs/STATUSES_17.md.
+
+    Код ``waiting_hearing`` сохранён с прежних времён: изменилась только
+    подпись («Назначено заседание»), поэтому старые записи в базе живут.
+    Старые коды ``documents_decision``, ``restructuring``, ``realization``
+    выводятся из оборота — см. ``LEGACY_STATUS_ALIASES`` в
+    ``app/services/status_catalog.py``.
+    """
+
     DOCUMENTS_COLLECTION = "documents_collection"
     DOCUMENTS_FORMATION = "documents_formation"
     SENT_TO_COURT = "sent_to_court"
-    DOCUMENTS_DECISION = "documents_decision"
+    CASE_NUMBER_ASSIGNED = "case_number_assigned"
+    LEFT_WITHOUT_MOTION = "left_without_motion"
+    APPLICATION_RETURNED = "application_returned"
     WAITING_HEARING = "waiting_hearing"
-    RESTRUCTURING = "restructuring"
+    HEARING_POSTPONED = "hearing_postponed"
+    LOCAL_SETTLEMENT = "local_settlement"
+    PROCEEDINGS_TERMINATED = "proceedings_terminated"
+    CREDITORS_PLANS_APPROVED = "creditors_plans_approved"
+    PLAN_APPROVED_BY_COURT = "plan_approved_by_court"
+    PLAN_EXECUTION = "plan_execution"
+    CREDITORS_TO_REALIZATION = "creditors_to_realization"
+    EXCLUDED_FROM_MASS = "excluded_from_mass"
     AUCTION = "auction"
-    REALIZATION = "realization"
     COMPLETED = "completed"
 
 

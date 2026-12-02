@@ -40,7 +40,7 @@ class TestAdminPartnersCRUD:
             debtor = Client(
                 partner_id=partner.id,
                 type="in_court",
-                status="realization",
+                status="auction",
                 full_name="Тестовый должник",
                 court_procedure_date=date(2026, 5, 14),
             )

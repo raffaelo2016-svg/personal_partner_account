@@ -7,73 +7,44 @@ from app.core.exceptions import NotFound
 from app.models.client import Client
 from app.models.client_status_log import ClientStatusLog
 from app.models.enums import ClientStatus
+from app.services.status_catalog import (
+    STAGE_LABELS,
+    STAGE_ORDER,
+    STATUS_ORDER,
+    normalize_status,
+    statuses_of_stage,
+)
 
 StageDict = dict[str, Any]
 
+# Пять этапов дела для прогресс-бара. ``stage_key`` — этап, ``status_key`` —
+# первый статус этапа: по нему считается позиция в LINEAR_STATUS_ORDER.
 STAGES: list[StageDict] = [
-    {
-        "id": 1,
-        "title": "Сбор документов",
-        "status_key": ClientStatus.DOCUMENTS_COLLECTION,
-    },
-    {
-        "id": 2,
-        "title": "Формирование документов",
-        "status_key": ClientStatus.DOCUMENTS_FORMATION,
-    },
-    {
-        "id": 3,
-        "title": "Отправка в суд",
-        "status_key": ClientStatus.SENT_TO_COURT,
-    },
-    {
-        "id": 4,
-        "title": "Документы приняты / не приняты",
-        "status_key": ClientStatus.DOCUMENTS_DECISION,
-    },
-    {
-        "id": 5,
-        "title": "Ожидание заседания",
-        "status_key": ClientStatus.WAITING_HEARING,
-    },
-    {
-        "id": 6,
-        "title": "Реструктуризация",
-        "status_key": ClientStatus.RESTRUCTURING,
-    },
-    {
-        "id": 7,
-        "title": "Торги",
-        "status_key": ClientStatus.AUCTION,
-    },
-    {
-        "id": 8,
-        "title": "Реализация",
-        "status_key": ClientStatus.REALIZATION,
-    },
+    {"id": index, "title": STAGE_LABELS[stage], "stage_key": stage, "status_key": statuses_of_stage(stage)[0]}
+    for index, stage in enumerate(STAGE_ORDER, start=1)
 ]
 
-LINEAR_STATUS_ORDER: list[ClientStatus] = [
-    ClientStatus.DOCUMENTS_COLLECTION,
-    ClientStatus.DOCUMENTS_FORMATION,
-    ClientStatus.SENT_TO_COURT,
-    ClientStatus.DOCUMENTS_DECISION,
-    ClientStatus.WAITING_HEARING,
-    ClientStatus.RESTRUCTURING,
-    ClientStatus.AUCTION,
-    ClientStatus.REALIZATION,
-    ClientStatus.COMPLETED,
-]
+LINEAR_STATUS_ORDER: list[ClientStatus] = list(STATUS_ORDER)
 
 
 def _get_status_index(status_str: str) -> int:
-    try:
-        s = ClientStatus(status_str)
-        if s in LINEAR_STATUS_ORDER:
-            return LINEAR_STATUS_ORDER.index(s)
-    except ValueError:
-        pass
+    """Индекс статуса в линейном порядке; -1, если статус неизвестен."""
+    status = normalize_status(status_str)
+    if status is not None and status in LINEAR_STATUS_ORDER:
+        return LINEAR_STATUS_ORDER.index(status)
     return -1
+
+
+def _get_stage_index(status_str: str) -> int:
+    """Индекс этапа, в котором находится статус; -1, если статус неизвестен."""
+    status_index = _get_status_index(status_str)
+    if status_index < 0:
+        return -1
+    stage_index = -1
+    for index, stage in enumerate(STAGES):
+        if _get_status_index(stage["status_key"].value) <= status_index:
+            stage_index = index
+    return stage_index
 
 
 async def get_progress(
@@ -88,7 +59,7 @@ async def get_progress(
     if partner_id and str(client.partner_id) != partner_id:
         raise NotFound("Client not found")
 
-    current_index = _get_status_index(client.status)
+    current_stage_index = _get_stage_index(client.status)
 
     logs_result = await session.execute(
         select(ClientStatusLog.to_status, ClientStatusLog.changed_at)
@@ -103,13 +74,19 @@ async def get_progress(
     completed_count = 0
     stages_output = []
 
-    for stage in STAGES:
-        stage_index = _get_status_index(stage["status_key"].value)
-        if stage_index < current_index:
+    last_stage_index = total_stages - 1
+    for stage_index, stage in enumerate(STAGES):
+        if stage_index < current_stage_index:
             stage_status = "completed"
             completed_count += 1
-        elif stage_index == current_index:
-            stage_status = "in_progress"
+        elif stage_index == current_stage_index:
+            # «Завершено» — терминальный этап: попав в него, этап пройден,
+            # иначе закрытое дело никогда не покажет 100%.
+            if stage_index == last_stage_index:
+                stage_status = "completed"
+                completed_count += 1
+            else:
+                stage_status = "in_progress"
         else:
             stage_status = "pending"
 

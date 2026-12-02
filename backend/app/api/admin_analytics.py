@@ -8,27 +8,24 @@ from app.core.dependencies import require_role
 from app.core.time import moscow_now
 from app.database import get_db
 from app.models.client import Client
+from app.models.enums import ClientStage
 from app.models.partner import Partner
 from app.services.client_service import (
     BEFORE_COURT_STATUSES,
     COMPLETED_STATUSES,
     IN_COURT_STATUSES,
 )
+from app.services.status_catalog import STATUS_ORDER, statuses_of_stage
 
 router = APIRouter(prefix="/admin/analytics", tags=["admin-analytics"])
 
-# Единый порядок статусов на панели «Дела»: от подачи документов к завершению.
-STATUS_ORDER = [
-    "documents_collection",
-    "documents_formation",
-    "sent_to_court",
-    "documents_decision",
-    "waiting_hearing",
-    "restructuring",
-    "auction",
-    "realization",
-    "completed",
-]
+# Единый порядок статусов на панели «Дела»: берём из справочника статусов.
+STATUS_CODES: list[str] = [status.value for status in STATUS_ORDER]
+
+COURT_STATUSES: list[str] = [status.value for status in statuses_of_stage(ClientStage.COURT)]
+REALIZATION_STATUSES: list[str] = [status.value for status in statuses_of_stage(ClientStage.REALIZATION)]
+# «В суде сейчас» — этапы «В суде» и «Реализация»: дело ещё идёт.
+IN_COURT_NOW_STATUSES: list[str] = [*COURT_STATUSES, *REALIZATION_STATUSES]
 
 NO_MOVEMENT_DAYS = 14
 NEW_CLIENTS_DAYS = 30
@@ -51,9 +48,9 @@ async def cases_analytics(
     status_counts = {row.status: int(row.count) for row in status_rows}
     total = sum(status_counts.values())
 
-    by_status = [{"status": status, "count": status_counts.get(status, 0)} for status in STATUS_ORDER]
+    by_status = [{"status": status, "count": status_counts.get(status, 0)} for status in STATUS_CODES]
     # Статусы, которых нет в справочнике, не теряем — показываем в конце.
-    known = set(STATUS_ORDER)
+    known = set(STATUS_CODES)
     for status, count in status_counts.items():
         if status not in known:
             by_status.append({"status": status, "count": count})
@@ -95,7 +92,7 @@ async def cases_analytics(
 
     new_clients = (await db.execute(select(func.count()).where(active, Client.created_at >= new_cutoff))).scalar() or 0
 
-    in_court_now = status_counts.get("realization", 0) + status_counts.get("auction", 0)
+    in_court_now = sum(status_counts.get(s, 0) for s in IN_COURT_NOW_STATUSES)
 
     return {
         "total": total,
@@ -111,7 +108,7 @@ async def cases_analytics(
         ],
         "without_movement": int(without_movement),
         "new_last_30_days": int(new_clients),
-        "in_realization": status_counts.get("realization", 0),
+        "in_realization": sum(status_counts.get(s, 0) for s in REALIZATION_STATUSES),
         "in_court_now": in_court_now,
         "no_movement_days": NO_MOVEMENT_DAYS,
         "generated_at": moscow_now().isoformat(),

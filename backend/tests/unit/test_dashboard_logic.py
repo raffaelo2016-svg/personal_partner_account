@@ -7,14 +7,15 @@ class TestDashboardCategories:
     """Дашборд использует те же категории что и клиенты."""
 
     def test_before_court_count(self):
-        assert len(BEFORE_COURT_STATUSES) == 4
+        assert len(BEFORE_COURT_STATUSES) == 3
 
     def test_in_court_count(self):
-        assert len(IN_COURT_STATUSES) == 3
+        # «В суде» — широкий разрез: суд + реструктуризация + реализация.
+        assert len(IN_COURT_STATUSES) == 13
 
-    def test_completed_includes_realization_and_completed(self):
-        """Оба терминальных статуса не входят в before/in court."""
-        assert COMPLETED_STATUSES == ["realization", "completed"]
+    def test_completed_is_only_completed(self):
+        """«Завершено» — единственный финальный статус; реализация — свой этап."""
+        assert COMPLETED_STATUSES == ["completed"]
         for status in COMPLETED_STATUSES:
             assert status not in BEFORE_COURT_STATUSES
             assert status not in IN_COURT_STATUSES

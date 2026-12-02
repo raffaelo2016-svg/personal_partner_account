@@ -30,7 +30,7 @@ import {
 import { fetchPartners } from '../api/partners';
 import CustomSelect from '../components/ui/CustomSelect';
 import { DOCUMENT_TYPE_OPTIONS, documentTypeLabel } from '../data/documentTypes';
-import { STATUS_LABELS } from '../data/statusMaps';
+import { getStatusLabel } from '../data/clientStatuses';
 import { useTimezone } from '../contexts/TimezoneContext';
 import { formatFileSize } from '../utils/files';
 import { formatDateShort, formatDateTime } from '../utils/formatDate';
@@ -289,7 +289,7 @@ function AssignDialog({ item, onClose }: AssignDialogProps) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-gray-900">{client.full_name}</span>
                       <span className="block text-xs text-gray-500">
-                        {STATUS_LABELS[client.status] ?? client.status}
+                        {getStatusLabel(client.status)}
                       </span>
                     </span>
                     {clientId === client.id && <Check className="h-4 w-4 flex-shrink-0 text-blue-600" />}

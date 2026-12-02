@@ -44,6 +44,11 @@ import { useBulkUpload } from '@/app/hooks/useBulkUpload';
 import UploadProgressBanner from '../components/UploadProgressBanner';
 import UploadPendingList from '../components/UploadPendingList';
 import { formatDateShort, formatDateTime as fmtDateTime } from '@/app/utils/formatDate';
+import {
+  LEGACY_PROGRESS_INDEX,
+  getStatusBadgeClass,
+  getStatusLabel,
+} from '../data/clientStatuses';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import { formatTaskDeadline } from '@/app/utils/taskDeadline';
 import BitrixSyncStatus from '../components/BitrixSyncStatus';
@@ -213,64 +218,25 @@ export default function ClientDetails() {
     return type === 'before_court' ? 'ДО подачи в суд' : 'УЖЕ в суде';
   };
   
-  const getStatusLabel = (status: string) => {
-    const labels: Record<string, string> = {
-      documents_collection: 'Сбор документов',
-      documents_formation: 'Формирование документов',
-      sent_to_court: 'Отправка в суд',
-      documents_decision: 'Документы приняты / не приняты',
-      waiting_hearing: 'Ожидание заседания',
-      restructuring: 'Реструктуризация',
-      auction: 'Торги',
-      realization: 'Реализация',
-      completed: 'Завершено',
-    };
-    return labels[status] || status;
-  };
-  
-  const getStatusColor = (status: string) => {
-    const colors: Record<string, string> = {
-      documents_collection: 'bg-blue-100 text-blue-700',
-      documents_formation: 'bg-indigo-100 text-indigo-700',
-      sent_to_court: 'bg-orange-100 text-orange-700',
-      documents_decision: 'bg-emerald-100 text-emerald-700',
-      waiting_hearing: 'bg-cyan-100 text-cyan-700',
-      restructuring: 'bg-purple-100 text-purple-700',
-      auction: 'bg-amber-100 text-amber-700',
-      realization: 'bg-green-100 text-green-700',
-      completed: 'bg-teal-100 text-teal-700',
-    };
-    return colors[status] || 'bg-gray-100 text-gray-700';
-  };
-  
   const formatDate = (dateStr: string) => formatDateShort(dateStr, tz);
   const formatDateTime = (dateStr: string) => fmtDateTime(dateStr, tz);
   
-  const STATUS_ORDER = [
-    'documents_collection',
-    'documents_formation',
-    'sent_to_court',
-    'documents_decision',
-    'waiting_hearing',
-    'restructuring',
-    'auction',
-    'realization',
-    // Терминальный статус: для него все восемь этапов считаются пройденными.
-    'completed',
-  ];
-
   const STAGE_DEFS = [
     { id: 1, key: 'documents_collection', title: 'Сбор документов', icon: FileText, activeGradient: 'from-blue-400 to-blue-600', activeShadow: 'shadow-blue-500/50', activeGlow: 'shadow-blue-400/30' },
     { id: 2, key: 'documents_formation', title: 'Формирование документов', icon: FileCog, activeGradient: 'from-indigo-400 to-indigo-600', activeShadow: 'shadow-indigo-500/50', activeGlow: 'shadow-indigo-400/30' },
     { id: 3, key: 'sent_to_court', title: 'Отправка в суд', icon: Send, activeGradient: 'from-orange-400 to-orange-600', activeShadow: 'shadow-orange-500/50', activeGlow: 'shadow-orange-400/30' },
     { id: 4, key: 'documents_decision', title: 'Документы приняты / не приняты', icon: Gavel, activeGradient: 'from-emerald-400 to-emerald-600', activeShadow: 'shadow-emerald-500/50', activeGlow: 'shadow-emerald-400/30' },
-    { id: 5, key: 'waiting_hearing', title: 'Ожидание заседания', icon: Clock, activeGradient: 'from-cyan-400 to-cyan-600', activeShadow: 'shadow-cyan-500/50', activeGlow: 'shadow-cyan-400/30' },
+    { id: 5, key: 'waiting_hearing', title: 'Назначено заседание', icon: Clock, activeGradient: 'from-cyan-400 to-cyan-600', activeShadow: 'shadow-cyan-500/50', activeGlow: 'shadow-cyan-400/30' },
     { id: 6, key: 'restructuring', title: 'Реструктуризация', icon: RefreshCw, activeGradient: 'from-purple-400 to-purple-600', activeShadow: 'shadow-purple-500/50', activeGlow: 'shadow-purple-400/30' },
     { id: 7, key: 'auction', title: 'Торги', icon: Scale, activeGradient: 'from-amber-400 to-amber-600', activeShadow: 'shadow-amber-500/50', activeGlow: 'shadow-amber-400/30' },
     { id: 8, key: 'realization', title: 'Реализация', icon: Target, activeGradient: 'from-green-400 to-green-600', activeShadow: 'shadow-green-500/50', activeGlow: 'shadow-green-400/30' },
   ];
 
-  const currentStageIndex = STATUS_ORDER.indexOf(client.status);
+  // Новые коды раскладываются на прежнюю восьмишаговую шкалу.
+  // «Завершено» — терминальный статус: все восемь этапов пройдены.
+  const legacyProgressIndex = LEGACY_PROGRESS_INDEX[client.status] ?? -1;
+  const currentStageIndex =
+    client.status === 'completed' ? STAGE_DEFS.length : legacyProgressIndex;
 
   const progressStages = STAGE_DEFS.map((def, idx) => {
     let status: string;
@@ -321,7 +287,7 @@ export default function ClientDetails() {
               {client.fullName}
             </h1>
             <div className="flex items-center gap-3">
-              <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(client.status)}`}>
+              <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${getStatusBadgeClass(client.status)}`}>
                 {getStatusLabel(client.status)}
               </span>
               <span className="text-gray-600">

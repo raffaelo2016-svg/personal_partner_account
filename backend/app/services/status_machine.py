@@ -6,34 +6,20 @@ from app.config import settings
 from app.core.exceptions import BadRequest, NotFound
 from app.models.client import Client
 from app.models.client_status_log import ClientStatusLog
-from app.models.enums import ClientStatus
 from app.services.audit import audit_log
+from app.services.status_catalog import (
+    STAGE_ORDER,
+    STATUS_TRANSITIONS,
+    comment_requirement_text,
+    is_comment_required,
+    normalize_status,
+)
 
 logger = structlog.get_logger()
 
-STATUS_TRANSITIONS: dict[ClientStatus, list[ClientStatus]] = {
-    ClientStatus.DOCUMENTS_COLLECTION: [ClientStatus.DOCUMENTS_FORMATION],
-    ClientStatus.DOCUMENTS_FORMATION: [ClientStatus.SENT_TO_COURT, ClientStatus.DOCUMENTS_COLLECTION],
-    ClientStatus.SENT_TO_COURT: [ClientStatus.DOCUMENTS_DECISION, ClientStatus.DOCUMENTS_FORMATION],
-    ClientStatus.DOCUMENTS_DECISION: [ClientStatus.WAITING_HEARING, ClientStatus.SENT_TO_COURT],
-    ClientStatus.WAITING_HEARING: [ClientStatus.RESTRUCTURING, ClientStatus.DOCUMENTS_DECISION],
-    ClientStatus.RESTRUCTURING: [ClientStatus.AUCTION, ClientStatus.WAITING_HEARING],
-    ClientStatus.AUCTION: [ClientStatus.REALIZATION, ClientStatus.RESTRUCTURING],
-    ClientStatus.REALIZATION: [ClientStatus.AUCTION, ClientStatus.COMPLETED],
-    ClientStatus.COMPLETED: [ClientStatus.REALIZATION],
-}
-
-STAGE_ORDER: list[ClientStatus] = [
-    ClientStatus.DOCUMENTS_COLLECTION,
-    ClientStatus.DOCUMENTS_FORMATION,
-    ClientStatus.SENT_TO_COURT,
-    ClientStatus.DOCUMENTS_DECISION,
-    ClientStatus.WAITING_HEARING,
-    ClientStatus.RESTRUCTURING,
-    ClientStatus.AUCTION,
-    ClientStatus.REALIZATION,
-    ClientStatus.COMPLETED,
-]
+# Таблица переходов и порядок статусов живут в едином справочнике
+# app/services/status_catalog.py; здесь только операции над ними.
+__all__ = ["STAGE_ORDER", "STATUS_TRANSITIONS", "change_status", "get_status_history"]
 
 
 async def change_status(
@@ -51,17 +37,27 @@ async def change_status(
     if partner_id and str(client.partner_id) != partner_id:
         raise NotFound("Client not found")
 
-    try:
-        current = ClientStatus(client.status)
-        target = ClientStatus(new_status_str)
-    except ValueError as exc:
+    current = normalize_status(client.status)
+    if current is None:
+        logger.warning(
+            "status_change_rejected",
+            client_id=str(client.id),
+            reason="unknown_current_status",
+            current=client.status,
+        )
+        raise BadRequest(f"Unknown current status: {client.status}")
+
+    # Старые коды из env, Битрикса и старых записей приводим к новым,
+    # чтобы переходы продолжали работать.
+    target = normalize_status(new_status_str)
+    if target is None:
         logger.warning(
             "status_change_rejected",
             client_id=str(client.id),
             reason="invalid_status",
             requested=new_status_str,
         )
-        raise BadRequest(f"Invalid status: {new_status_str}") from exc
+        raise BadRequest(f"Invalid status: {new_status_str}")
 
     allowed = STATUS_TRANSITIONS.get(current, [])
     if target not in allowed:
@@ -76,6 +72,17 @@ async def change_status(
             f"Transition from '{current.value}' to '{target.value}' is not allowed. "
             f"Allowed: {[s.value for s in allowed]}"
         )
+
+    # Для части статусов комментарий обязателен: причина прекращения или
+    # требования суда. Пишется в ClientStatusLog.comment.
+    if is_comment_required(target) and not (comment or "").strip():
+        logger.warning(
+            "status_change_rejected",
+            client_id=str(client.id),
+            reason="comment_required",
+            to_status=target.value,
+        )
+        raise BadRequest(comment_requirement_text(target) or "Комментарий обязателен")
 
     old_status = client.status
     client.status = target.value
@@ -92,7 +99,9 @@ async def change_status(
     await session.flush()
 
     # Введение клиента в процедуру даёт агенту начисление (одно дело — одно начисление).
-    if target.value == settings.AGENT_ACCRUAL_STATUS:
+    # Сравниваем через нормализацию: старое значение из env (restructuring)
+    # должно указывать на новый статус плана.
+    if target == normalize_status(settings.AGENT_ACCRUAL_STATUS):
         from app.services.agent_service import accrue_for_client
 
         await accrue_for_client(session, client)

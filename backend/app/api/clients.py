@@ -124,7 +124,7 @@ async def update_client_endpoint(
     current_user: User = Depends(get_current_user),  # noqa: B008
 ):
     partner_id = await _get_partner_id_for_user(db, str(current_user.id))
-    result = await update_client(db, client_id, body, partner_id=partner_id)
+    result = await update_client(db, client_id, body, partner_id=partner_id, user_id=str(current_user.id))
     await db.commit()
     return result
 

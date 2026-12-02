@@ -25,6 +25,7 @@ from app.services.document_generation_service import DOCUMENT_FILENAMES, DOCX_MI
 from app.services.finance_service import list_court_fees
 from app.services.notification_service import create_notification
 from app.services.s3_service import delete_file_async, upload_file_async
+from app.services.status_catalog import STATUS_LABELS
 from app.services.xlsx_export import Sheet, build_xlsx
 
 router = APIRouter(prefix="/admin/clients", tags=["admin-clients"])
@@ -37,17 +38,9 @@ GENERATED_DOCUMENT_TYPES = {
 
 EXPORT_ROW_LIMIT = 50_000
 
-STATUS_LABELS_RU = {
-    "documents_collection": "Сбор документов",
-    "documents_formation": "Формирование документов",
-    "sent_to_court": "Отправка в суд",
-    "documents_decision": "Документы приняты / не приняты",
-    "waiting_hearing": "Ожидание заседания",
-    "restructuring": "Реструктуризация",
-    "auction": "Торги",
-    "realization": "Реализация",
-    "completed": "Завершено",
-}
+# Подписи статусов берём из единого справочника, иначе экспорт разъезжается
+# с остальным интерфейсом.
+STATUS_LABELS_RU = STATUS_LABELS
 
 TYPE_LABELS_RU = {"before_court": "До суда", "in_court": "В суде"}
 
@@ -302,6 +295,7 @@ async def update_any_client(
         client_id,
         body,
         with_verification=user_can_verify_clients(current_user),
+        user_id=str(current_user.id),
     )
     await db.commit()
     return result

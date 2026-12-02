@@ -1,8 +1,9 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import ClientStatus, ClientType, DocumentPreparationMode
+from app.services.status_catalog import normalize_status
 
 
 class ClientCreate(BaseModel):
@@ -45,6 +46,17 @@ class ClientUpdate(BaseModel):
     arbitrage_court: str | None = Field(None, max_length=255)
     case_number: str | None = Field(None, max_length=50)
     court_procedure_date: date | None = None
+    # Комментарий к смене статуса: причина прекращения или требования суда.
+    # В модель клиента не пишется — уходит в ClientStatusLog.comment.
+    comment: str | None = Field(None, max_length=2000)
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _normalize_legacy_status(cls, value: object) -> object:
+        """Старые коды статусов (documents_decision и др.) приводим к новым."""
+        if isinstance(value, str):
+            return normalize_status(value) or value
+        return value
 
 
 class ClientVerificationRead(BaseModel):

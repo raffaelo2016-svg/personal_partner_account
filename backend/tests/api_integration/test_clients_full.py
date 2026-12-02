@@ -240,34 +240,70 @@ class TestDeleteClient:
 # 4. STATUS TRANSITIONS — все допустимые и запрещённые
 # ══════════════════════════════════════════════════════════
 
+# Таблица переходов docs/STATUSES_17.md, строка за строкой.
 VALID_TRANSITIONS = [
     ("documents_collection", "documents_formation"),
     ("documents_formation", "sent_to_court"),
     ("documents_formation", "documents_collection"),
-    ("sent_to_court", "documents_decision"),
+    ("sent_to_court", "case_number_assigned"),
+    ("sent_to_court", "application_returned"),
     ("sent_to_court", "documents_formation"),
-    ("documents_decision", "waiting_hearing"),
-    ("documents_decision", "sent_to_court"),
-    ("waiting_hearing", "restructuring"),
-    ("waiting_hearing", "documents_decision"),
-    ("restructuring", "auction"),
-    ("restructuring", "waiting_hearing"),
-    ("auction", "realization"),
-    ("auction", "restructuring"),
-    ("realization", "auction"),
-    ("realization", "completed"),
-    ("completed", "realization"),
+    ("case_number_assigned", "left_without_motion"),
+    ("case_number_assigned", "application_returned"),
+    ("case_number_assigned", "waiting_hearing"),
+    ("case_number_assigned", "proceedings_terminated"),
+    ("left_without_motion", "case_number_assigned"),
+    ("left_without_motion", "application_returned"),
+    ("application_returned", "sent_to_court"),
+    ("application_returned", "case_number_assigned"),
+    ("waiting_hearing", "hearing_postponed"),
+    ("waiting_hearing", "local_settlement"),
+    ("waiting_hearing", "creditors_plans_approved"),
+    ("waiting_hearing", "creditors_to_realization"),
+    ("waiting_hearing", "proceedings_terminated"),
+    ("hearing_postponed", "waiting_hearing"),
+    ("hearing_postponed", "local_settlement"),
+    ("local_settlement", "waiting_hearing"),
+    ("local_settlement", "creditors_plans_approved"),
+    ("local_settlement", "creditors_to_realization"),
+    ("proceedings_terminated", "sent_to_court"),
+    ("creditors_plans_approved", "plan_approved_by_court"),
+    ("creditors_plans_approved", "creditors_to_realization"),
+    ("creditors_plans_approved", "proceedings_terminated"),
+    ("plan_approved_by_court", "plan_execution"),
+    ("plan_approved_by_court", "creditors_to_realization"),
+    ("plan_approved_by_court", "proceedings_terminated"),
+    ("plan_execution", "creditors_to_realization"),
+    ("plan_execution", "completed"),
+    ("creditors_to_realization", "excluded_from_mass"),
+    ("creditors_to_realization", "auction"),
+    ("creditors_to_realization", "completed"),
+    ("excluded_from_mass", "auction"),
+    ("excluded_from_mass", "completed"),
+    ("auction", "completed"),
+    ("auction", "excluded_from_mass"),
+    ("auction", "creditors_to_realization"),
+    ("completed", "auction"),
+    ("completed", "plan_execution"),
+]
+
+# Переходы, где комментарий обязателен: текст ошибки берётся из каталога.
+COMMENT_REQUIRED_TRANSITIONS = [
+    ("case_number_assigned", "proceedings_terminated", "Укажите причину прекращения"),
+    ("sent_to_court", "application_returned", "Опишите требования суда"),
+    ("case_number_assigned", "left_without_motion", "Опишите требования суда"),
 ]
 
 INVALID_TRANSITIONS = [
     ("documents_collection", "sent_to_court"),
     ("documents_collection", "waiting_hearing"),
-    ("documents_collection", "realization"),
+    ("documents_collection", "auction"),
     ("documents_formation", "waiting_hearing"),
     ("sent_to_court", "auction"),
-    ("realization", "documents_collection"),
+    ("waiting_hearing", "plan_execution"),
+    ("auction", "documents_collection"),
     ("completed", "documents_collection"),
-    ("completed", "auction"),
+    ("completed", "creditors_plans_approved"),
 ]
 
 
@@ -276,8 +312,12 @@ class TestStatusTransitions:
     async def test_valid_transition(self, client: AsyncClient, partner_token, from_status, to_status):
         cid = await _create_and_get_id(client, partner_token)
         await _set_status(client, partner_token, cid, from_status)
+        # Комментарий передаём всегда: для части статусов он обязателен,
+        # а на допустимость перехода не влияет.
         resp = await client.post(
-            f"/api/v1/clients/{cid}/status", json={"status": to_status}, headers=auth(partner_token)
+            f"/api/v1/clients/{cid}/status",
+            json={"status": to_status, "comment": "Комментарий"},
+            headers=auth(partner_token),
         )
         assert resp.status_code == 200, f"{from_status} → {to_status} should be allowed"
         assert resp.json()["status"] == to_status
@@ -304,11 +344,11 @@ class TestStatusTransitions:
         chain = [
             "documents_formation",
             "sent_to_court",
-            "documents_decision",
+            "case_number_assigned",
             "waiting_hearing",
-            "restructuring",
-            "auction",
-            "realization",
+            "creditors_plans_approved",
+            "plan_approved_by_court",
+            "plan_execution",
             "completed",
         ]
         for status in chain:
@@ -326,6 +366,32 @@ class TestStatusTransitions:
             headers=auth(partner_token),
         )
         assert resp.status_code == 200
+
+    @pytest.mark.parametrize("from_status,to_status,message", COMMENT_REQUIRED_TRANSITIONS)
+    async def test_comment_required_without_comment(
+        self, client: AsyncClient, partner_token, from_status, to_status, message
+    ):
+        cid = await _create_and_get_id(client, partner_token)
+        await _set_status(client, partner_token, cid, from_status)
+        resp = await client.post(
+            f"/api/v1/clients/{cid}/status", json={"status": to_status}, headers=auth(partner_token)
+        )
+        assert resp.status_code == 400
+        assert resp.json()["detail"] == message
+
+    @pytest.mark.parametrize("from_status,to_status,message", COMMENT_REQUIRED_TRANSITIONS)
+    async def test_comment_required_with_comment(
+        self, client: AsyncClient, partner_token, from_status, to_status, message
+    ):
+        cid = await _create_and_get_id(client, partner_token)
+        await _set_status(client, partner_token, cid, from_status)
+        resp = await client.post(
+            f"/api/v1/clients/{cid}/status",
+            json={"status": to_status, "comment": "Требования суда: приложить опись"},
+            headers=auth(partner_token),
+        )
+        assert resp.status_code == 200
+        assert resp.json()["status"] == to_status
 
 
 # ══════════════════════════════════════════════════════════
