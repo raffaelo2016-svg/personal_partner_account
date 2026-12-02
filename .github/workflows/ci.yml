@@ -78,7 +78,19 @@ jobs:
       - name: Run tests
         # Полный набор unit-тестов сейчас зависает (внешние интеграции), поэтому
         # в CI гоняем интеграционные тесты. Unit-набор вернуть после починки зависаний.
-        run: poetry run pytest tests/api_integration -q --cov=app --cov-report=term-missing
+        # Упавшие тесты печатаем аннотациями: по ним видно, что именно сломалось,
+        # не выкачивая лог целиком.
+        shell: bash
+        run: |
+          set +e
+          poetry run pytest tests/api_integration -q --cov=app --cov-report=term-missing 2>&1 | tee pytest.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^(FAILED|ERROR) " pytest.log | head -30 | while IFS= read -r line; do
+              echo "::error title=Failed test::$line"
+            done
+          fi
+          exit "$status"
 
   openapi-check:
     name: OpenAPI Schema Check
