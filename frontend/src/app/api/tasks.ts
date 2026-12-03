@@ -111,6 +111,20 @@ export interface TaskEventData {
   created_at: string;
 }
 
+/** Строка списка «Чаты задач»: задача и её последнее сообщение. */
+export interface TaskChatData {
+  task_id: string;
+  title: string;
+  status: TaskStatus;
+  partner_name: string | null;
+  client_name: string | null;
+  last_message: string;
+  last_message_author: string;
+  last_message_at: string;
+  last_message_is_mine: boolean;
+  unread_count: number;
+}
+
 export interface TaskPermissions {
   is_admin: boolean;
   can_edit: boolean;
@@ -301,6 +315,13 @@ export async function deleteTaskFile(taskId: string, fileId: string): Promise<vo
 
 export async function fetchTaskMessages(id: string): Promise<TaskMessageData[]> {
   const res = await apiClient.get<TaskMessageData[]>(`/tasks/${id}/messages`);
+  return res.data;
+}
+
+export async function fetchTaskChats(search?: string): Promise<TaskChatData[]> {
+  const res = await apiClient.get<TaskChatData[]>('/tasks/task-chats', {
+    params: search ? { search } : undefined,
+  });
   return res.data;
 }
 

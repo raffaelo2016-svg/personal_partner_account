@@ -20,6 +20,7 @@ from app.models.task import Task
 from app.models.task_workspace import TaskEvent, TaskFile, TaskMessage, TaskReadState
 from app.models.user import User
 from app.schemas.task import (
+    TaskChatRead,
     TaskClientBrief,
     TaskCreate,
     TaskDetailRead,
@@ -1040,6 +1041,80 @@ async def list_tasks(
             )
         )
     return items, total
+
+
+async def list_task_chats(
+    session: AsyncSession,
+    *,
+    manager_id: str | None = None,
+    partner_id: str | None = None,
+    search: str | None = None,
+    user_id: str | None = None,
+    limit: int = 50,
+) -> list[TaskChatRead]:
+    """Список «Чаты задач»: только задачи, где уже есть переписка.
+
+    Одна строка — одна задача с последним сообщением обсуждения. Порядок —
+    по времени последнего сообщения, свежие сверху, как в мессенджере.
+    """
+    last_message_at = (
+        select(
+            TaskMessage.task_id.label("task_id"),
+            func.max(TaskMessage.created_at).label("last_at"),
+        )
+        .where(TaskMessage.deleted_at.is_(None))
+        .group_by(TaskMessage.task_id)
+        .subquery()
+    )
+    query = select(Task).join(last_message_at, last_message_at.c.task_id == Task.id).options(*_task_relationships())
+    if partner_id:
+        query = query.where(_partner_scope(partner_id))
+    if manager_id:
+        query = query.where(_manager_scope(manager_id))
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(
+            or_(
+                Task.title.ilike(pattern),
+                Task.client.has(Client.full_name.ilike(pattern)),
+                Task.partner.has(Partner.company_name.ilike(pattern)),
+            )
+        )
+    rows = (await session.execute(query.order_by(last_message_at.c.last_at.desc()).limit(limit))).scalars().all()
+
+    chats: list[TaskChatRead] = []
+    for task in rows:
+        message = (
+            await session.execute(
+                select(TaskMessage)
+                .options(selectinload(TaskMessage.author))
+                .where(TaskMessage.task_id == task.id, TaskMessage.deleted_at.is_(None))
+                .order_by(TaskMessage.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if message is None:
+            continue
+        names = await _author_names(session, messages=[message])
+        preview = _message_to_read(message, user_id=user_id or "", names=names)
+        _, _, unread_count = await _task_counts(session, task.id, user_id)
+        client = task.__dict__.get("client")
+        partner = task.__dict__.get("partner")
+        chats.append(
+            TaskChatRead(
+                task_id=str(task.id),
+                title=task.title,
+                status=_effective_status(task),
+                partner_name=partner.company_name if partner is not None else None,
+                client_name=client.full_name if client is not None else None,
+                last_message=preview.text,
+                last_message_author=preview.author_name,
+                last_message_at=preview.created_at,
+                last_message_is_mine=preview.is_mine,
+                unread_count=unread_count,
+            )
+        )
+    return chats
 
 
 async def list_task_managers(

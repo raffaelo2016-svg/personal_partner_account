@@ -121,6 +121,25 @@ class TaskManagerRead(BaseModel):
     partners_count: int = 0
 
 
+class TaskChatRead(BaseModel):
+    """Строка списка «Чаты задач»: задача и её последнее сообщение.
+
+    Отдельная схема, а не «задача целиком»: списку чатов нужен только
+    заголовок задачи, владелец, превью переписки и непрочитанные.
+    """
+
+    task_id: str
+    title: str
+    status: str
+    partner_name: str | None = None
+    client_name: str | None = None
+    last_message: str
+    last_message_author: str
+    last_message_at: datetime
+    last_message_is_mine: bool = False
+    unread_count: int = 0
+
+
 class TaskRead(BaseModel):
     id: str
     partner_id: str | None = None

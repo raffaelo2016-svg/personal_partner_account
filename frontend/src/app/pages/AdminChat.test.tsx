@@ -15,7 +15,14 @@ const chatApi = vi.hoisted(() => ({
 
 const chatWs = vi.hoisted(() => ({ clearWsMessages: vi.fn() }));
 
+const tasksApi = vi.hoisted(() => ({
+  fetchTaskChats: vi.fn(),
+  fetchTaskMessages: vi.fn(),
+  sendTaskMessage: vi.fn(),
+}));
+
 vi.mock('../api/chat', () => chatApi);
+vi.mock('../api/tasks', () => tasksApi);
 vi.mock('../hooks/useWsChat', () => ({
   useWsChat: () => ({
     wsMessages: [],
@@ -60,6 +67,48 @@ const rooms: ChatRoomData[] = [
   },
 ];
 
+const taskChats = [
+  {
+    task_id: 'task-a',
+    title: 'Позвонить клиенту',
+    status: 'in_progress' as const,
+    partner_name: 'Альфа',
+    client_name: null,
+    last_message: 'Готово',
+    last_message_author: 'Альфа',
+    last_message_at: '2026-01-03T10:00:00Z',
+    last_message_is_mine: false,
+    unread_count: 2,
+  },
+  {
+    task_id: 'task-b',
+    title: 'Собрать документы',
+    status: 'pending' as const,
+    partner_name: 'Бета',
+    client_name: null,
+    last_message: 'Сейчас отправлю',
+    last_message_author: 'Админ',
+    last_message_at: '2026-01-02T10:00:00Z',
+    last_message_is_mine: true,
+    unread_count: 0,
+  },
+];
+
+const taskMessages = [
+  {
+    id: 'msg-1',
+    task_id: 'task-a',
+    author_id: 'partner-a',
+    author_name: 'Альфа',
+    author_role: 'partner',
+    text: 'Готово',
+    created_at: '2026-01-03T10:00:00Z',
+    is_mine: false,
+    bitrix_sync_status: 'synced',
+    bitrix_sync_error_code: null,
+  },
+];
+
 function renderChat(initialEntry: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 } },
@@ -82,6 +131,8 @@ beforeEach(() => {
   chatApi.fetchAdminChatRooms.mockResolvedValue(rooms);
   chatApi.fetchAdminChatMessages.mockResolvedValue([]);
   chatApi.fetchAdminChatMessageEvents.mockResolvedValue([]);
+  tasksApi.fetchTaskChats.mockResolvedValue(taskChats);
+  tasksApi.fetchTaskMessages.mockResolvedValue(taskMessages);
 });
 
 afterEach(() => {
@@ -144,5 +195,52 @@ describe('AdminChat: доступ к техподдержке', () => {
     renderChat('/admin/chat');
 
     expect(await screen.findByText('Техподдержка')).toBeInTheDocument();
+  });
+});
+
+describe('AdminChat: вкладка «Чаты задач»', () => {
+  it('показывает только задачи с перепиской и счётчик непрочитанных', async () => {
+    renderChat('/admin/chat');
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Чаты задач' }));
+
+    expect(await screen.findByText('Позвонить клиенту')).toBeInTheDocument();
+    expect(screen.getByText('Собрать документы')).toBeInTheDocument();
+    expect(tasksApi.fetchTaskChats).toHaveBeenCalled();
+    // Вкладка задач не запрашивает чаты с партнёрами повторно и не открывает комнату.
+    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(screen.getByText('Вы: Сейчас отправлю')).toBeInTheDocument();
+  });
+
+  it('открывает переписку задачи в правой колонке', async () => {
+    renderChat('/admin/chat');
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Чаты задач' }));
+    fireEvent.click(await screen.findByText('Позвонить клиенту'));
+
+    const heading = await screen.findByRole('heading', { level: 3 });
+    expect(heading).toHaveTextContent('Позвонить клиенту');
+    await waitFor(() => expect(tasksApi.fetchTaskMessages).toHaveBeenCalledWith('task-a'));
+    expect(screen.getByRole('link', { name: /Открыть задачу/ })).toHaveAttribute('href', '/admin/tasks/task-a');
+    expect(screen.getByText('Готово', { selector: 'div' })).toBeInTheDocument();
+  });
+
+  it('пишет пустое состояние, когда переписки по задачам нет', async () => {
+    tasksApi.fetchTaskChats.mockResolvedValue([]);
+    renderChat('/admin/chat');
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Чаты задач' }));
+
+    expect(await screen.findByText('Пока нет обсуждений по задачам')).toBeInTheDocument();
+  });
+
+  it('возвращает чаты с партнёрами при переключении обратно', async () => {
+    renderChat('/admin/chat');
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Чаты задач' }));
+    expect(await screen.findByText('Позвонить клиенту')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Рабочие вопросы' }));
+    expect(await activeRoomHeading()).toHaveTextContent('Альфа');
   });
 });

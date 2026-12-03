@@ -25,6 +25,8 @@ import { useTextQuote } from '../hooks/useTextQuote';
 import { quoteFromReply, toQuotePayload, type QuotePayload, type QuoteView } from '../utils/quote';
 import { decodeChatText } from '../utils/chatText';
 import { revealQuotedMessage } from '../utils/quoteNavigation';
+import { TaskChatList, TaskChatThread } from '../components/TaskChatsPanel';
+import type { TaskChatData } from '../api/tasks';
 import Avatar from '../components/Avatar';
 import { formatTime } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
@@ -50,16 +52,23 @@ export default function AdminChat() {
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showJournal, setShowJournal] = useState(false);
-  const [roomType, setRoomType] = useState<'admin' | 'tech_support'>('admin');
+  const [roomType, setRoomType] = useState<'admin' | 'tech_support' | 'tasks'>('admin');
+  const isTaskChats = roomType === 'tasks';
+  const [activeTaskChat, setActiveTaskChat] = useState<TaskChatData | null>(null);
   // Техподдержка доступна только суперадмину: обычный админ не должен
   // остаться на этой вкладке после смены роли или восстановления сессии.
   useEffect(() => {
-    if (!isSuperAdmin && roomType !== 'admin') {
+    if (!isSuperAdmin && roomType === 'tech_support') {
       setRoomType('admin');
       setActiveRoomId(null);
       setShowJournal(false);
     }
   }, [isSuperAdmin, roomType]);
+  // Уходя из «Чатов задач», не держим выбранную задачу: при возврате
+  // вкладка должна открываться без «залипшего» чата.
+  useEffect(() => {
+    if (!isTaskChats) setActiveTaskChat(null);
+  }, [isTaskChats]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
@@ -94,7 +103,8 @@ export default function AdminChat() {
 
   const { data: rooms, isLoading: roomsLoading } = useQuery({
     queryKey: ['adminChatRooms', roomType, debouncedSearch],
-    queryFn: () => fetchAdminChatRooms(debouncedSearch || undefined, roomType),
+    queryFn: () => fetchAdminChatRooms(debouncedSearch || undefined, roomType === 'tasks' ? 'admin' : roomType),
+    enabled: !isTaskChats,
   });
 
   const {
@@ -108,7 +118,7 @@ export default function AdminChat() {
     queryFn: ({ pageParam }) => fetchAdminChatMessages(activeRoomId!, { limit: PAGE_SIZE, before: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => (lastPage.length < PAGE_SIZE ? undefined : lastPage[0]?.id),
-    enabled: !!activeRoomId,
+    enabled: !!activeRoomId && !isTaskChats,
     refetchInterval: 15_000,
   });
 
@@ -158,6 +168,7 @@ export default function AdminChat() {
   };
 
   useEffect(() => {
+    if (isTaskChats) return;
     if (!rooms || rooms.length === 0) return;
     // Ссылка из уведомления: после загрузки списка открываем `?room=<id>`, если
     // такая комната есть. Ключ навигации нужен, чтобы повторный клик по
@@ -177,7 +188,7 @@ export default function AdminChat() {
     }
     // Без deep link или с неизвестной комнатой — прежнее поведение: первая комната.
     if (!activeRoomId) setActiveRoomId(rooms[0].id);
-  }, [rooms, activeRoomId, requestedRoomId, location.key, clearWsMessages]);
+  }, [rooms, activeRoomId, requestedRoomId, location.key, clearWsMessages, isTaskChats]);
 
   useEffect(() => { isInitialLoad.current = true; }, [activeRoomId]);
 
@@ -385,7 +396,9 @@ export default function AdminChat() {
     <div className="h-[calc(100dvh-61px)] -m-4 lg:-m-8 flex overflow-hidden">
       <div className="w-96 bg-white border-r border-gray-200 flex flex-col">
         <div className="p-5 border-b border-gray-200">
-          <h2 className="text-xl font-semibold text-gray-900 mb-1">Чаты с партнёрами</h2>
+          <h2 className="text-xl font-semibold text-gray-900 mb-1">
+            {isTaskChats ? 'Чаты задач' : 'Чаты с партнёрами'}
+          </h2>
           <p className="text-sm text-gray-500 mb-3">
             {wsConnected ? 'Подключено' : (
               <span className="flex items-center gap-1 text-orange-600"><WifiOff className="w-3 h-3" /> Переподключение...</span>
@@ -395,10 +408,11 @@ export default function AdminChat() {
             {(([
               ['admin', 'Рабочие вопросы'],
               ['tech_support', 'Техподдержка'],
-            ] as const).filter(([type]) => type === 'admin' || isSuperAdmin)).map(([type, label]) => (
+              ['tasks', 'Чаты задач'],
+            ] as const).filter(([type]) => type !== 'tech_support' || isSuperAdmin)).map(([type, label]) => (
               <button key={type} type="button" role="tab" aria-selected={roomType === type}
                 onClick={() => { setRoomType(type); setActiveRoomId(null); setShowJournal(false); clearWsMessages(); }}
-                className={`flex-1 rounded-md px-2 py-2 text-sm font-medium ${roomType === type ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
+                className={`flex-1 whitespace-nowrap rounded-md px-1.5 py-2 text-xs font-medium ${roomType === type ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
                 {label}
               </button>
             ))}
@@ -406,57 +420,69 @@ export default function AdminChat() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input type="text" translate="no" value={searchText} onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Поиск по партнёру..."
+              placeholder={isTaskChats ? 'Поиск по задаче или партнёру...' : 'Поиск по партнёру...'}
               className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">
-          {roomsLoading && <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>}
-          {!roomsLoading && (rooms ?? []).length === 0 && (
-            <div className="text-center text-gray-400 py-12">
-              <MessageSquare className="w-10 h-10 mx-auto mb-2" />
-              {debouncedSearch ? (
-                <p>Ничего не найдено</p>
-              ) : isSuperAdmin || roomType === 'tech_support' ? (
-                <p>Чатов пока нет</p>
-              ) : (
-                <>
-                  <p>У вас пока нет чатов</p>
-                  <p className="text-xs mt-1">За вами не закреплён ни один партнёр</p>
-                </>
-              )}
-            </div>
-          )}
-          {(rooms ?? []).map((room) => (
-            <button key={room.id}
-              translate="no"
-              onClick={() => { setActiveRoomId(room.id); clearWsMessages(); isInitialLoad.current = true; }}
-              className={`w-full p-4 flex items-center gap-3 border-b border-gray-100 hover:bg-gray-50 transition-colors ${activeRoomId === room.id ? 'bg-blue-50' : ''}`}>
-              <Avatar
-                src={room.partner_avatar_url}
-                name={room.partner_name}
-                fallbackText="П"
-                size="md"
-              />
-              <div className="flex-1 text-left min-w-0">
-                <div className="flex items-center justify-between">
-                  <p className="font-medium text-gray-900 truncate">{room.partner_name ?? 'Партнёр'}</p>
-                  {room.unread_count > 0 && <span className="bg-red-500 text-white text-xs rounded-full px-2 py-0.5 ml-2 flex-shrink-0">{room.unread_count}</span>}
+          {isTaskChats ? (
+            <TaskChatList
+              search={debouncedSearch}
+              activeTaskId={activeTaskChat?.task_id ?? null}
+              onSelect={setActiveTaskChat}
+            />
+          ) : (
+            <>
+              {roomsLoading && <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>}
+              {!roomsLoading && (rooms ?? []).length === 0 && (
+                <div className="text-center text-gray-400 py-12">
+                  <MessageSquare className="w-10 h-10 mx-auto mb-2" />
+                  {debouncedSearch ? (
+                    <p>Ничего не найдено</p>
+                  ) : isSuperAdmin || roomType === 'tech_support' ? (
+                    <p>Чатов пока нет</p>
+                  ) : (
+                    <>
+                      <p>У вас пока нет чатов</p>
+                      <p className="text-xs mt-1">За вами не закреплён ни один партнёр</p>
+                    </>
+                  )}
                 </div>
-                <p className="text-sm text-gray-500 truncate">{renderChatText(room.last_message ?? 'Нет сообщений', emojiByCode)}</p>
-                {isSuperAdmin && roomType === 'admin' && (
-                  <p className="text-xs text-gray-400 truncate">
-                    {room.manager_name?.trim() ? `Ответственный: ${room.manager_name}` : 'Ответственный не назначен'}
-                  </p>
-                )}
-              </div>
-            </button>
-          ))}
+              )}
+              {(rooms ?? []).map((room) => (
+                <button key={room.id}
+                  translate="no"
+                  onClick={() => { setActiveRoomId(room.id); clearWsMessages(); isInitialLoad.current = true; }}
+                  className={`w-full p-4 flex items-center gap-3 border-b border-gray-100 hover:bg-gray-50 transition-colors ${activeRoomId === room.id ? 'bg-blue-50' : ''}`}>
+                  <Avatar
+                    src={room.partner_avatar_url}
+                    name={room.partner_name}
+                    fallbackText="П"
+                    size="md"
+                  />
+                  <div className="flex-1 text-left min-w-0">
+                    <div className="flex items-center justify-between">
+                      <p className="font-medium text-gray-900 truncate">{room.partner_name ?? 'Партнёр'}</p>
+                      {room.unread_count > 0 && <span className="bg-red-500 text-white text-xs rounded-full px-2 py-0.5 ml-2 flex-shrink-0">{room.unread_count}</span>}
+                    </div>
+                    <p className="text-sm text-gray-500 truncate">{renderChatText(room.last_message ?? 'Нет сообщений', emojiByCode)}</p>
+                    {isSuperAdmin && roomType === 'admin' && (
+                      <p className="text-xs text-gray-400 truncate">
+                        {room.manager_name?.trim() ? `Ответственный: ${room.manager_name}` : 'Ответственный не назначен'}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </>
+          )}
         </div>
       </div>
 
       <div className="flex-1 flex flex-col bg-gray-50">
-        {activeRoom ? (
+        {isTaskChats ? (
+          <TaskChatThread chat={activeTaskChat} />
+        ) : activeRoom ? (
           <>
             <div className="bg-white border-b border-gray-200 p-4 flex items-center gap-3">
               <Avatar

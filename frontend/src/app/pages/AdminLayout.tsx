@@ -63,7 +63,7 @@ export default function AdminLayout() {
     { icon: CheckSquare, label: 'Задачи', path: '/admin/tasks' },
     { icon: AlertTriangle, label: 'Требует внимания', path: '/admin/bitrix-attention', badge: attentionData?.total ?? 0 },
     { icon: CreditCard, label: 'Транзакции', path: '/admin/transactions' },
-    { icon: MessageSquare, label: 'Чат', path: '/admin/chat', badge: unreadCount },
+    { icon: MessageSquare, label: 'Чаты', path: '/admin/chat', badge: unreadCount },
     { icon: Inbox, label: 'Документы из чата', path: '/admin/documents-inbox', badge: chatDocumentsCount?.unassigned ?? 0 },
     { icon: Newspaper, label: 'Новости', path: '/admin/news' },
     ...(currentUser?.role === 'super_admin'

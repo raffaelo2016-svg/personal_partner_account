@@ -14,6 +14,7 @@ from app.models.task import Task
 from app.models.user import User
 from app.schemas.pagination import PaginatedResponse, PaginationParams
 from app.schemas.task import (
+    TaskChatRead,
     TaskCreate,
     TaskDetailRead,
     TaskFileRead,
@@ -37,6 +38,7 @@ from app.services.task_service import (
     get_task_stats,
     get_urgent_tasks,
     list_client_task_files,
+    list_task_chats,
     list_task_files,
     list_task_managers,
     list_task_messages,
@@ -253,6 +255,29 @@ async def task_managers_endpoint(
         return []
     manager_id = str(current_user.id) if current_user.role == "admin" else None
     return await list_task_managers(db, manager_id=manager_id)
+
+
+@router.get("/task-chats", response_model=list[TaskChatRead])
+async def task_chats_endpoint(
+    search: str | None = Query(None, max_length=100),  # noqa: B008
+    limit: int = Query(50, ge=1, le=200),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+):
+    """Список «Чаты задач» для админки: только задачи с перепиской.
+
+    Обычный администратор видит задачи своих партнёров — как и в «Задачах».
+    Партнёру этот список не нужен: у него есть сами задачи.
+    """
+    if current_user.role not in ("admin", "super_admin"):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return await list_task_chats(
+        db,
+        manager_id=_manager_scope(current_user, None),
+        search=search,
+        user_id=str(current_user.id),
+        limit=limit,
+    )
 
 
 @router.get("/{task_id}", response_model=TaskDetailRead, dependencies=[Depends(require_task_access)])
