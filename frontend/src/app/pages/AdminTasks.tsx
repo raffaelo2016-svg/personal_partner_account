@@ -2,10 +2,10 @@ import { useState, useMemo, useCallback, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   CheckSquare, Plus, Calendar, User, AlertCircle, Clock, CheckCircle,
-  Filter, Search, X, Loader2, Trash2, Edit2, LayoutGrid, List, XCircle,
+  Filter, Search, X, Loader2, Trash2, Edit2, LayoutGrid, List, XCircle, UserCheck,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { useInfiniteTasks, useTaskStats, useCreateTask, useUpdateTask, useDeleteTask, useRetryTaskBitrix } from '../hooks/useTasks';
+import { useInfiniteTasks, useTaskStats, useTaskManagers, useCreateTask, useUpdateTask, useDeleteTask, useRetryTaskBitrix } from '../hooks/useTasks';
 import { usePartners } from '../hooks/usePartners';
 import { fetchAdminClients } from '../api/clients';
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
@@ -15,8 +15,11 @@ import { formatTaskDeadline, isTaskOverdue, taskDeadlineFields, taskDeadlinePayl
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import BitrixSyncStatus from '../components/BitrixSyncStatus';
 import TaskBoard from '../components/TaskBoard';
+import { useAuthStore } from '../store/authStore';
 
 export default function AdminTasks() {
+  const currentUser = useAuthStore((s) => s.user);
+  const isSuperAdmin = currentUser?.role === 'super_admin';
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [viewMode, setViewMode] = useState<'board' | 'list'>('list');
   const [searchParams, setSearchParams] = useSearchParams();
@@ -27,6 +30,8 @@ export default function AdminTasks() {
   const filterPriority = searchParams.get('priority') ?? 'all';
   const onlyOverdue = searchParams.get('overdue') === '1';
   const searchQuery = searchParams.get('q') ?? '';
+  const managerFilter = searchParams.get('manager_id') ?? '';
+  const unassignedFilter = searchParams.get('unassigned') === '1';
 
   const updateParam = useCallback(
     (key: string, value: string, defaultValue: string) => {
@@ -48,14 +53,33 @@ export default function AdminTasks() {
   const setFilterPriority = (v: string) => updateParam('priority', v, 'all');
   const setOnlyOverdue = (v: boolean) => updateParam('overdue', v ? '1' : '', '');
   const setSearchQuery = (v: string) => updateParam('q', v, '');
+  const setManagerFilter = (value: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('manager_id');
+        next.delete('unassigned');
+        if (value === '__none__') next.set('unassigned', '1');
+        else if (value) next.set('manager_id', value);
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   const assignedToFilter = direction === 'my' ? 'partner' : 'uritech';
+
+  const managerScope = {
+    ...(managerFilter ? { manager_id: managerFilter } : {}),
+    ...(unassignedFilter ? { unassigned: true } : {}),
+  };
 
   const filters = {
     assigned_to: assignedToFilter,
     ...(filterStatus !== 'all' ? { status: filterStatus } : {}),
     ...(filterPriority !== 'all' ? { priority: filterPriority } : {}),
     ...(searchQuery ? { search: searchQuery } : {}),
+    ...managerScope,
   };
 
   const { data: tasksPages, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteTasks(filters);
@@ -64,8 +88,13 @@ export default function AdminTasks() {
     if (viewMode !== 'board' || !hasNextPage || isFetchingNextPage) return;
     void fetchNextPage();
   }, [viewMode, hasNextPage, isFetchingNextPage, fetchNextPage]);
-  const { data: statsData } = useTaskStats({ assigned_to: assignedToFilter });
+  const { data: statsData } = useTaskStats({ assigned_to: assignedToFilter, ...managerScope });
+  const { data: managers = [] } = useTaskManagers(isSuperAdmin);
   const { data: partnersData } = usePartners({ page_size: 100 });
+  const selectablePartners = useMemo(
+    () => (partnersData?.items ?? []).filter((p) => isSuperAdmin || p.manager_id === currentUser?.id),
+    [partnersData, isSuperAdmin, currentUser?.id],
+  );
   const { data: clientsData } = useQuery({
     queryKey: ['adminClients', { page_size: 100 }],
     queryFn: () => fetchAdminClients({ page_size: 100 }),
@@ -198,6 +227,7 @@ export default function AdminTasks() {
     description: t.description ?? '',
     client: { id: t.client_id, name: t.client_name ?? 'Общая задача' },
     partnerName: t.partner_name,
+    managerName: t.manager_name,
     assignedTo: t.assigned_to as 'partner' | 'uritech',
     status: t.status as 'pending' | 'in_progress' | 'completed' | 'rejected' | 'overdue',
     priority: t.priority as 'low' | 'medium' | 'high',
@@ -259,7 +289,9 @@ export default function AdminTasks() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-semibold text-gray-900 mb-2">Задачи</h1>
-          <p className="text-gray-600">Управление задачами партнёров</p>
+          <p className="text-gray-600">
+            {isSuperAdmin ? 'Управление задачами партнёров' : 'Задачи ваших партнёров'}
+          </p>
         </div>
         <div className="flex items-center gap-3">
           <div className="flex rounded-xl border border-gray-200 bg-white p-1">
@@ -372,7 +404,7 @@ export default function AdminTasks() {
           <Filter className="w-5 h-5 text-gray-400" />
           <h3 className="font-medium text-gray-900">Фильтры</h3>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
+        <div className={`grid grid-cols-1 gap-4 items-center ${isSuperAdmin ? 'md:grid-cols-2 xl:grid-cols-5' : 'md:grid-cols-4'}`}>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
             <input
@@ -383,6 +415,17 @@ export default function AdminTasks() {
               className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
             />
           </div>
+          {isSuperAdmin && (
+            <CustomSelect
+              value={unassignedFilter ? '__none__' : managerFilter}
+              onChange={(val) => setManagerFilter(val)}
+              options={[
+                { value: '', label: 'Все ответственные' },
+                ...managers.map((manager) => ({ value: manager.id, label: manager.name })),
+                { value: '__none__', label: 'Без ответственного' },
+              ]}
+            />
+          )}
           <CustomSelect
             value={filterStatus}
             onChange={(val) => setFilterStatus(val)}
@@ -427,13 +470,14 @@ export default function AdminTasks() {
             )}
           </label>
         </div>
-        {(filterStatus !== 'all' || filterPriority !== 'all' || searchQuery || onlyOverdue) && (
+        {(filterStatus !== 'all' || filterPriority !== 'all' || searchQuery || onlyOverdue || managerFilter || unassignedFilter) && (
           <button
             onClick={() => {
               setFilterStatus('all');
               setFilterPriority('all');
               setSearchQuery('');
               setOnlyOverdue(false);
+              setManagerFilter('');
             }}
             className="mt-4 flex items-center gap-2 text-sm text-gray-600 hover:text-gray-900"
           >
@@ -445,7 +489,7 @@ export default function AdminTasks() {
 
       {/* Tasks List */}
       {viewMode === 'board' ? (
-        <TaskBoard tasks={allItems} basePath="/admin/tasks" showPartner />
+        <TaskBoard tasks={allItems} basePath="/admin/tasks" showPartner showManager={isSuperAdmin} />
       ) : isLoading ? (
         <div className="flex justify-center py-12">
           <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
@@ -537,6 +581,12 @@ export default function AdminTasks() {
                         <User className="w-4 h-4" />
                         {task.partnerName ? `${task.partnerName} • ${task.client.name}` : task.client.name}
                       </span>
+                      {isSuperAdmin && (
+                        <span className={`flex items-center gap-2 ${task.managerName ? 'text-gray-700' : 'text-amber-700'}`}>
+                          <UserCheck className="w-4 h-4" />
+                          {task.managerName ? `Ответственный: ${task.managerName}` : 'Без ответственного'}
+                        </span>
+                      )}
                       <div className="flex items-center gap-2 text-gray-600">
                         <Calendar className="w-4 h-4" />
                         {formatTaskDeadline(task)}
@@ -577,7 +627,9 @@ export default function AdminTasks() {
       {filteredTasks.length === 0 && !isLoading && (
         <div className="text-center py-12">
           <CheckSquare className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-          <p className="text-gray-500">Задачи не найдены</p>
+          <p className="text-gray-500">
+            {isSuperAdmin ? 'Задачи не найдены' : 'Задачи не найдены. Показаны задачи только ваших партнёров.'}
+          </p>
         </div>
       )}
 
@@ -632,7 +684,7 @@ export default function AdminTasks() {
                   }}
                   options={[
                     { value: '', label: 'Выберите партнёра' },
-                    ...(partnersData?.items ?? []).map((p) => ({ value: p.id, label: `${p.company_name} (${p.director_name})` })),
+                    ...selectablePartners.map((p) => ({ value: p.id, label: `${p.company_name} (${p.director_name})` })),
                   ]}
                   placeholder="Выберите партнёра"
                   size="lg"

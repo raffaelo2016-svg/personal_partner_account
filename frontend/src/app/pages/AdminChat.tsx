@@ -28,12 +28,15 @@ import { revealQuotedMessage } from '../utils/quoteNavigation';
 import Avatar from '../components/Avatar';
 import { formatTime } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
+import { useAuthStore } from '../store/authStore';
 import { ALLOWED_FILE_EXTENSIONS, formatFileSize, FILE_SIZE_LIMITS_LABEL, partitionFiles } from '../utils/files';
 
 const PAGE_SIZE = 20;
 
 export default function AdminChat() {
   const tz = useTimezone();
+  const currentUser = useAuthStore((s) => s.user);
+  const isSuperAdmin = currentUser?.role === 'super_admin';
   const emojiByCode = useEmojiMap();
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
@@ -48,6 +51,15 @@ export default function AdminChat() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showJournal, setShowJournal] = useState(false);
   const [roomType, setRoomType] = useState<'admin' | 'tech_support'>('admin');
+  // Техподдержка доступна только суперадмину: обычный админ не должен
+  // остаться на этой вкладке после смены роли или восстановления сессии.
+  useEffect(() => {
+    if (!isSuperAdmin && roomType !== 'admin') {
+      setRoomType('admin');
+      setActiveRoomId(null);
+      setShowJournal(false);
+    }
+  }, [isSuperAdmin, roomType]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
@@ -380,10 +392,10 @@ export default function AdminChat() {
             )}
           </p>
           <div className="mb-3 flex gap-1 rounded-lg bg-gray-100 p-1" role="tablist" aria-label="Тип чата">
-            {([
+            {(([
               ['admin', 'Рабочие вопросы'],
               ['tech_support', 'Техподдержка'],
-            ] as const).map(([type, label]) => (
+            ] as const).filter(([type]) => type === 'admin' || isSuperAdmin)).map(([type, label]) => (
               <button key={type} type="button" role="tab" aria-selected={roomType === type}
                 onClick={() => { setRoomType(type); setActiveRoomId(null); setShowJournal(false); clearWsMessages(); }}
                 className={`flex-1 rounded-md px-2 py-2 text-sm font-medium ${roomType === type ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
@@ -401,7 +413,19 @@ export default function AdminChat() {
         <div className="flex-1 overflow-y-auto">
           {roomsLoading && <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>}
           {!roomsLoading && (rooms ?? []).length === 0 && (
-            <div className="text-center text-gray-400 py-12"><MessageSquare className="w-10 h-10 mx-auto mb-2" /><p>Нет чатов</p></div>
+            <div className="text-center text-gray-400 py-12">
+              <MessageSquare className="w-10 h-10 mx-auto mb-2" />
+              {debouncedSearch ? (
+                <p>Ничего не найдено</p>
+              ) : isSuperAdmin || roomType === 'tech_support' ? (
+                <p>Чатов пока нет</p>
+              ) : (
+                <>
+                  <p>У вас пока нет чатов</p>
+                  <p className="text-xs mt-1">За вами не закреплён ни один партнёр</p>
+                </>
+              )}
+            </div>
           )}
           {(rooms ?? []).map((room) => (
             <button key={room.id}
@@ -420,6 +444,11 @@ export default function AdminChat() {
                   {room.unread_count > 0 && <span className="bg-red-500 text-white text-xs rounded-full px-2 py-0.5 ml-2 flex-shrink-0">{room.unread_count}</span>}
                 </div>
                 <p className="text-sm text-gray-500 truncate">{renderChatText(room.last_message ?? 'Нет сообщений', emojiByCode)}</p>
+                {isSuperAdmin && roomType === 'admin' && (
+                  <p className="text-xs text-gray-400 truncate">
+                    {room.manager_name?.trim() ? `Ответственный: ${room.manager_name}` : 'Ответственный не назначен'}
+                  </p>
+                )}
               </div>
             </button>
           ))}

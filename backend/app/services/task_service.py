@@ -25,6 +25,7 @@ from app.schemas.task import (
     TaskDetailRead,
     TaskEventRead,
     TaskFileRead,
+    TaskManagerRead,
     TaskMessageRead,
     TaskMessageReplyCreate,
     TaskMessageReplyRead,
@@ -90,6 +91,48 @@ def _partner_scope(partner_id: str):
     )
 
 
+def _managed_partner_ids():
+    """Партнёры, у которых назначен персональный администратор."""
+    return select(Partner.id).where(Partner.manager_user_id.is_not(None), Partner.deleted_at.is_(None))
+
+
+def _manager_scope(manager_id: str):
+    """Задачи партнёров, закреплённых за выбранным администратором."""
+    managed = select(Partner.id).where(
+        Partner.manager_user_id == _as_uuid(manager_id),
+        Partner.deleted_at.is_(None),
+    )
+    return or_(
+        Task.partner_id.in_(managed),
+        # Старые задачи без partner_id определяют владельца через клиента.
+        and_(Task.partner_id.is_(None), Task.client.has(Client.partner_id.in_(managed))),
+    )
+
+
+def _without_manager_scope():
+    """Задачи партнёров, за которыми ещё не закреплён администратор."""
+    managed = _managed_partner_ids()
+    return and_(
+        or_(Task.partner_id.is_(None), Task.partner_id.not_in(managed)),
+        or_(
+            Task.partner_id.is_not(None),
+            Task.client_id.is_(None),
+            ~Task.client.has(Client.partner_id.in_(managed)),
+        ),
+    )
+
+
+def _task_relationships():
+    return (selectinload(Task.client), selectinload(Task.partner).selectinload(Partner.manager))
+
+
+def _manager_name(partner: Partner | None) -> str | None:
+    manager = partner.__dict__.get("manager") if partner is not None else None
+    if manager is None:
+        return None
+    return " ".join((manager.full_name or "").split()).strip() or manager.email or None
+
+
 def _overdue_condition(now: datetime | None = None):
     now = now or datetime.now(UTC)
     return and_(
@@ -151,6 +194,8 @@ def _task_to_read(
         id=str(t.id),
         partner_id=str(owner_id) if owner_id else None,
         partner_name=partner_name or (partner.company_name if partner else None),
+        manager_id=str(partner.manager_user_id) if partner is not None and partner.manager_user_id else None,
+        manager_name=_manager_name(partner),
         client_id=str(t.client_id) if t.client_id else None,
         title=t.title,
         description=t.description,
@@ -293,7 +338,7 @@ async def _load_task_for_user(
     task = await session.get(
         Task,
         _as_uuid(task_id),
-        options=[selectinload(Task.client), selectinload(Task.partner)],
+        options=list(_task_relationships()),
         populate_existing=True,
     )
     if task is None:
@@ -837,7 +882,7 @@ async def review_task(
     task = await session.get(
         Task,
         _as_uuid(task_id),
-        options=[selectinload(Task.client), selectinload(Task.partner)],
+        options=list(_task_relationships()),
         with_for_update=True,
         populate_existing=True,
     )
@@ -941,12 +986,14 @@ async def list_tasks(
     status: str | None = None,
     priority: str | None = None,
     assigned_to: str | None = None,
+    manager_id: str | None = None,
+    unassigned: bool = False,
     search: str | None = None,
     user_id: str | None = None,
     offset: int = 0,
     limit: int = 20,
 ) -> tuple[list[TaskRead], int]:
-    base_q = select(Task).options(selectinload(Task.client), selectinload(Task.partner))
+    base_q = select(Task).options(*_task_relationships())
     if partner_id:
         base_q = base_q.where(_partner_scope(partner_id))
     if client_id:
@@ -969,6 +1016,10 @@ async def list_tasks(
         base_q = base_q.where(Task.priority == priority)
     if assigned_to:
         base_q = base_q.where(Task.assigned_to == assigned_to)
+    if manager_id:
+        base_q = base_q.where(_manager_scope(manager_id))
+    elif unassigned:
+        base_q = base_q.where(_without_manager_scope())
     if search:
         base_q = base_q.where(Task.title.ilike(f"%{search}%"))
 
@@ -991,12 +1042,43 @@ async def list_tasks(
     return items, total
 
 
+async def list_task_managers(
+    session: AsyncSession,
+    *,
+    manager_id: str | None = None,
+) -> list[TaskManagerRead]:
+    """Ответственные администраторы, за которыми закреплены партнёры.
+
+    Нужны для фильтра задач. Партнёры без ответственного в список не попадают:
+    для них в фильтре есть отдельный пункт.
+    """
+    q = (
+        select(User.id, User.full_name, User.email, func.count(Partner.id))
+        .join(Partner, Partner.manager_user_id == User.id)
+        .where(Partner.deleted_at.is_(None))
+        .group_by(User.id, User.full_name, User.email)
+        .order_by(func.coalesce(User.full_name, User.email))
+    )
+    if manager_id:
+        q = q.where(User.id == _as_uuid(manager_id))
+    rows = (await session.execute(q)).all()
+    return [
+        TaskManagerRead(
+            id=str(user_id),
+            name=" ".join((full_name or "").split()).strip() or email,
+            partners_count=int(partners_count),
+        )
+        for user_id, full_name, email, partners_count in rows
+    ]
+
+
 async def create_task(
     session: AsyncSession,
     data: TaskCreate,
     user_id: str,
     *,
     partner_id: str | None = None,
+    admin_id: str | None = None,
 ) -> TaskRead:
     client = None
     if data.client_id:
@@ -1017,6 +1099,9 @@ async def create_task(
     partner = await session.get(Partner, owner_uuid)
     if partner is None or partner.deleted_at is not None:
         raise NotFound("Partner not found")
+    if admin_id and partner.manager_user_id != _as_uuid(admin_id):
+        # Обычный администратор работает только со своими партнёрами.
+        raise Forbidden("Partner is not assigned to this administrator")
     deadline = _deadline_updates(data.model_dump(include={"due_date", "due_at"}, exclude_unset=True))
     task = Task(
         partner_id=owner_uuid,
@@ -1049,7 +1134,7 @@ async def retry_task_bitrix_sync(
     *,
     partner_id: str | None = None,
 ) -> TaskRead:
-    task = await session.get(Task, task_id, options=[selectinload(Task.client), selectinload(Task.partner)])
+    task = await session.get(Task, task_id, options=list(_task_relationships()))
     if task is None:
         raise NotFound("Task not found")
     _authorize_partner(task, partner_id)
@@ -1075,7 +1160,7 @@ async def update_task(
     task = await session.get(
         Task,
         _as_uuid(task_id),
-        options=[selectinload(Task.client), selectinload(Task.partner)],
+        options=list(_task_relationships()),
         with_for_update=True,
         populate_existing=True,
     )
@@ -1201,12 +1286,18 @@ async def get_task_stats(
     *,
     partner_id: str | None = None,
     assigned_to: str | None = None,
+    manager_id: str | None = None,
+    unassigned: bool = False,
 ) -> TaskStats:
     base = select(func.count()).select_from(Task)
     if partner_id:
         base = base.where(_partner_scope(partner_id))
     if assigned_to:
         base = base.where(Task.assigned_to == assigned_to)
+    if manager_id:
+        base = base.where(_manager_scope(manager_id))
+    elif unassigned:
+        base = base.where(_without_manager_scope())
     overdue_condition = _overdue_condition()
     total = (await session.execute(base)).scalar() or 0
     pending = (
@@ -1244,11 +1335,13 @@ async def get_urgent_tasks(
     *,
     partner_id: str | None = None,
     priority: str | None = None,
+    manager_id: str | None = None,
+    unassigned: bool = False,
     limit: int = 5,
 ) -> list[TaskRead]:
     q = (
         select(Task)
-        .options(selectinload(Task.client), selectinload(Task.partner))
+        .options(*_task_relationships())
         .where(Task.status.in_(["pending", "in_progress", "overdue"]))
         .order_by(*_task_order())
         .limit(limit)
@@ -1257,5 +1350,9 @@ async def get_urgent_tasks(
         q = q.where(_partner_scope(partner_id))
     if priority:
         q = q.where(Task.priority == priority)
+    if manager_id:
+        q = q.where(_manager_scope(manager_id))
+    elif unassigned:
+        q = q.where(_without_manager_scope())
     rows = (await session.execute(q)).scalars().all()
     return [_task_to_read(t) for t in rows]

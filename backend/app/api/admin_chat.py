@@ -82,7 +82,7 @@ async def admin_chat_rooms(
         db,
         search=search,
         room_type=room_type,
-        viewer_id=str(current_user.id),
+        viewer=current_user,
     )
     await db.commit()
     return rooms
@@ -110,9 +110,9 @@ async def admin_room_messages(
         room_id,
         limit=limit,
         before=before,
-        viewer_id=str(_current_user.id),
+        viewer=_current_user,
     )
-    count = await mark_messages_read(db, room_id, reader_role="admin")
+    count = await mark_messages_read(db, room_id, reader_role="admin", viewer=_current_user)
     # Открытие комнаты гасит и адресное уведомление этого админа (этап 4).
     await mark_chat_room_notifications_read(db, str(_current_user.id), room_id)
     if count:
@@ -128,7 +128,7 @@ async def admin_room_message_events(
     db: AsyncSession = Depends(get_db),  # noqa: B008
     _current_user: User = Depends(require_role("admin")),  # noqa: B008
 ):
-    return await get_admin_message_events(db, room_id, limit=limit)
+    return await get_admin_message_events(db, room_id, limit=limit, viewer=_current_user)
 
 
 @router.post("/rooms/{room_id}/messages", response_model=ChatMessageRead, status_code=201)
@@ -145,7 +145,7 @@ async def admin_post_message(
         "admin",
         body.text,
         reply=body.reply,
-        viewer_id=str(current_user.id),
+        viewer=current_user,
     )
     await db.commit()
 
@@ -189,7 +189,7 @@ async def admin_post_attachment(
             attachment_size=size,
             attachment_mime_type=mime_type,
             reply=reply,
-            viewer_id=str(current_user.id),
+            viewer=current_user,
         )
         await db.commit()
     except Exception:
@@ -208,7 +208,7 @@ async def admin_delete_message(
     db: AsyncSession = Depends(get_db),  # noqa: B008
     _current_user: User = Depends(require_role("admin")),  # noqa: B008
 ):
-    await delete_message(db, room_id, message_id)
+    await delete_message(db, room_id, message_id, viewer=_current_user)
     await db.commit()
 
     await broadcast_message_deleted(room_id, message_id)

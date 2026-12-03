@@ -1,18 +1,23 @@
+import uuid
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.dependencies import get_current_user
 from app.database import get_db
+from app.models.client import Client
 from app.models.partner import Partner
+from app.models.task import Task
 from app.models.user import User
 from app.schemas.pagination import PaginatedResponse, PaginationParams
 from app.schemas.task import (
     TaskCreate,
     TaskDetailRead,
     TaskFileRead,
+    TaskManagerRead,
     TaskMessageCreate,
     TaskMessageRead,
     TaskRead,
@@ -33,6 +38,7 @@ from app.services.task_service import (
     get_urgent_tasks,
     list_client_task_files,
     list_task_files,
+    list_task_managers,
     list_task_messages,
     list_tasks,
     resend_task_message,
@@ -63,6 +69,68 @@ def _scope_partner(actual: str | None, requested: str | None) -> str | None:
     return actual or requested
 
 
+def _manager_scope(user: User, requested: str | None) -> str | None:
+    """Обычный администратор всегда видит только своих партнёров.
+
+    Суперадмин может выбрать ответственного в фильтре, а без выбора видит всех.
+    """
+    if user.role == "admin":
+        return str(user.id)
+    if user.role == "super_admin":
+        if not requested:
+            return None
+        try:
+            uuid.UUID(requested)
+        except (ValueError, AttributeError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail="Invalid manager_id") from exc
+        return requested
+    return None
+
+
+async def require_task_access(
+    task_id: str,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+) -> None:
+    """Не пускать обычного администратора к задаче чужого партнёра.
+
+    Ответ 404, а не 403: не подтверждаем существование чужой задачи.
+    Суперадмин и партнёр проверяются в самих обработчиках.
+    """
+    if current_user.role != "admin":
+        return
+    try:
+        task_uuid = uuid.UUID(task_id)
+    except (ValueError, AttributeError):
+        return
+    task = await db.get(Task, task_uuid, options=[selectinload(Task.partner), selectinload(Task.client)])
+    if task is None:
+        return
+    partner = task.partner
+    if partner is None and task.client is not None:
+        # Старые задачи без partner_id определяют владельца через клиента.
+        partner = await db.get(Partner, task.client.partner_id)
+    manager_id = partner.manager_user_id if partner is not None else None
+    if manager_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+
+async def _assert_client_access(db: AsyncSession, user: User, client_id: str) -> None:
+    """Файлы клиента доступны обычному администратору только по своим партнёрам."""
+    if user.role != "admin":
+        return
+    try:
+        client_uuid = uuid.UUID(client_id)
+    except (ValueError, AttributeError):
+        return
+    client = await db.get(Client, client_uuid)
+    if client is None:
+        return
+    partner = await db.get(Partner, client.partner_id)
+    if partner is None or partner.manager_user_id != user.id:
+        raise HTTPException(status_code=404, detail="Client not found")
+
+
 @router.get("", response_model=PaginatedResponse[TaskRead])
 async def list_tasks_endpoint(
     status: str | None = Query(None),  # noqa: B008
@@ -71,11 +139,14 @@ async def list_tasks_endpoint(
     search: str | None = Query(None, max_length=100),  # noqa: B008
     client_id: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
+    manager_id: str | None = Query(None),  # noqa: B008
+    unassigned: bool = Query(False),  # noqa: B008
     pagination: PaginationParams = Depends(),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user: User = Depends(get_current_user),  # noqa: B008
 ):
     partner_id = _scope_partner(await _resolve_partner_id(db, current_user), partner_id)
+    manager_scope = _manager_scope(current_user, manager_id)
     items, total = await list_tasks(
         db,
         partner_id=partner_id,
@@ -83,6 +154,8 @@ async def list_tasks_endpoint(
         status=status,
         priority=priority,
         assigned_to=assigned_to,
+        manager_id=manager_scope,
+        unassigned=unassigned and manager_scope is None,
         search=search,
         user_id=str(current_user.id),
         offset=pagination.offset,
@@ -102,21 +175,38 @@ async def list_tasks_endpoint(
 async def tasks_stats_endpoint(
     assigned_to: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
+    manager_id: str | None = Query(None),  # noqa: B008
+    unassigned: bool = Query(False),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user: User = Depends(get_current_user),  # noqa: B008
 ):
     partner_id = _scope_partner(await _resolve_partner_id(db, current_user), partner_id)
-    return await get_task_stats(db, partner_id=partner_id, assigned_to=assigned_to)
+    manager_scope = _manager_scope(current_user, manager_id)
+    return await get_task_stats(
+        db,
+        partner_id=partner_id,
+        assigned_to=assigned_to,
+        manager_id=manager_scope,
+        unassigned=unassigned and manager_scope is None,
+    )
 
 
 @router.get("/urgent", response_model=list[TaskRead])
 async def urgent_tasks_endpoint(
     partner_id: str | None = Query(None),  # noqa: B008
+    manager_id: str | None = Query(None),  # noqa: B008
+    unassigned: bool = Query(False),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user: User = Depends(get_current_user),  # noqa: B008
 ):
     partner_id = _scope_partner(await _resolve_partner_id(db, current_user), partner_id)
-    return await get_urgent_tasks(db, partner_id=partner_id)
+    manager_scope = _manager_scope(current_user, manager_id)
+    return await get_urgent_tasks(
+        db,
+        partner_id=partner_id,
+        manager_id=manager_scope,
+        unassigned=unassigned and manager_scope is None,
+    )
 
 
 @router.post("", response_model=TaskRead, status_code=201)
@@ -126,7 +216,14 @@ async def create_task_endpoint(
     current_user: User = Depends(get_current_user),  # noqa: B008
 ):
     partner_id = await _resolve_partner_id(db, current_user)
-    result = await create_task(db, body, str(current_user.id), partner_id=partner_id)
+    admin_id = str(current_user.id) if current_user.role == "admin" else None
+    result = await create_task(
+        db,
+        body,
+        str(current_user.id),
+        partner_id=partner_id,
+        admin_id=admin_id,
+    )
     await db.commit()
     return result
 
@@ -138,6 +235,7 @@ async def client_task_files_endpoint(
     current_user: User = Depends(get_current_user),  # noqa: B008
 ):
     partner_id = await _resolve_partner_id(db, current_user)
+    await _assert_client_access(db, current_user, client_id)
     return await list_client_task_files(
         db,
         client_id,
@@ -146,7 +244,18 @@ async def client_task_files_endpoint(
     )
 
 
-@router.get("/{task_id}", response_model=TaskDetailRead)
+@router.get("/managers", response_model=list[TaskManagerRead])
+async def task_managers_endpoint(
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+):
+    if current_user.role not in ("admin", "super_admin"):
+        return []
+    manager_id = str(current_user.id) if current_user.role == "admin" else None
+    return await list_task_managers(db, manager_id=manager_id)
+
+
+@router.get("/{task_id}", response_model=TaskDetailRead, dependencies=[Depends(require_task_access)])
 async def get_task_endpoint(
     task_id: str,
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -161,7 +270,7 @@ async def get_task_endpoint(
     )
 
 
-@router.get("/{task_id}/files", response_model=list[TaskFileRead])
+@router.get("/{task_id}/files", response_model=list[TaskFileRead], dependencies=[Depends(require_task_access)])
 async def task_files_endpoint(
     task_id: str,
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -176,7 +285,12 @@ async def task_files_endpoint(
     )
 
 
-@router.post("/{task_id}/files", response_model=TaskFileRead, status_code=201)
+@router.post(
+    "/{task_id}/files",
+    response_model=TaskFileRead,
+    status_code=201,
+    dependencies=[Depends(require_task_access)],
+)
 async def upload_task_file_endpoint(
     task_id: str,
     file: UploadFile = File(...),  # noqa: B008
@@ -198,7 +312,7 @@ async def upload_task_file_endpoint(
     return result
 
 
-@router.get("/{task_id}/files/{file_id}/download")
+@router.get("/{task_id}/files/{file_id}/download", dependencies=[Depends(require_task_access)])
 async def download_task_file_endpoint(
     task_id: str,
     file_id: str,
@@ -222,7 +336,7 @@ async def download_task_file_endpoint(
     )
 
 
-@router.delete("/{task_id}/files/{file_id}", status_code=204)
+@router.delete("/{task_id}/files/{file_id}", status_code=204, dependencies=[Depends(require_task_access)])
 async def delete_task_file_endpoint(
     task_id: str,
     file_id: str,
@@ -240,7 +354,7 @@ async def delete_task_file_endpoint(
     await db.commit()
 
 
-@router.get("/{task_id}/messages", response_model=list[TaskMessageRead])
+@router.get("/{task_id}/messages", response_model=list[TaskMessageRead], dependencies=[Depends(require_task_access)])
 async def task_messages_endpoint(
     task_id: str,
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -257,7 +371,12 @@ async def task_messages_endpoint(
     return result
 
 
-@router.post("/{task_id}/messages", response_model=TaskMessageRead, status_code=201)
+@router.post(
+    "/{task_id}/messages",
+    response_model=TaskMessageRead,
+    status_code=201,
+    dependencies=[Depends(require_task_access)],
+)
 async def send_task_message_endpoint(
     task_id: str,
     body: TaskMessageCreate,
@@ -277,7 +396,11 @@ async def send_task_message_endpoint(
     return result
 
 
-@router.post("/{task_id}/messages/{message_id}/resend", response_model=TaskMessageRead)
+@router.post(
+    "/{task_id}/messages/{message_id}/resend",
+    response_model=TaskMessageRead,
+    dependencies=[Depends(require_task_access)],
+)
 async def resend_task_message_endpoint(
     task_id: str,
     message_id: str,
@@ -296,7 +419,7 @@ async def resend_task_message_endpoint(
     return result
 
 
-@router.post("/{task_id}/review", response_model=TaskDetailRead)
+@router.post("/{task_id}/review", response_model=TaskDetailRead, dependencies=[Depends(require_task_access)])
 async def review_task_endpoint(
     task_id: str,
     body: TaskReviewRequest,
@@ -315,7 +438,7 @@ async def review_task_endpoint(
     return result
 
 
-@router.post("/{task_id}/status", response_model=TaskDetailRead)
+@router.post("/{task_id}/status", response_model=TaskDetailRead, dependencies=[Depends(require_task_access)])
 async def change_task_status_endpoint(
     task_id: str,
     body: TaskStatusAction,
@@ -336,7 +459,7 @@ async def change_task_status_endpoint(
     return result
 
 
-@router.post("/{task_id}/bitrix/retry", response_model=TaskRead)
+@router.post("/{task_id}/bitrix/retry", response_model=TaskRead, dependencies=[Depends(require_task_access)])
 async def retry_task_bitrix_endpoint(
     task_id: str,
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -348,7 +471,7 @@ async def retry_task_bitrix_endpoint(
     return result
 
 
-@router.put("/{task_id}", response_model=TaskRead)
+@router.put("/{task_id}", response_model=TaskRead, dependencies=[Depends(require_task_access)])
 async def update_task_endpoint(
     task_id: str,
     body: TaskUpdate,
@@ -361,7 +484,7 @@ async def update_task_endpoint(
     return result
 
 
-@router.delete("/{task_id}", status_code=204)
+@router.delete("/{task_id}", status_code=204, dependencies=[Depends(require_task_access)])
 async def delete_task_endpoint(
     task_id: str,
     db: AsyncSession = Depends(get_db),  # noqa: B008

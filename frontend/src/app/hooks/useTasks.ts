@@ -2,12 +2,14 @@ import type { QuotePayload } from '../utils/quote';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   TaskFilters,
+  TaskStatsFilters,
   TaskCreatePayload,
   TaskUpdatePayload,
   createTask,
   deleteTask,
   fetchTasks,
   fetchTaskStats,
+  fetchTaskManagers,
   fetchUrgentTasks,
   fetchTask,
   fetchTaskMessages,
@@ -95,12 +97,21 @@ export function useRetryTaskBitrix() {
   });
 }
 
-export function useTaskStats(params?: { assigned_to?: string }) {
+export function useTaskStats(params?: TaskStatsFilters) {
   return useQuery({
     queryKey: ['taskStats', params],
     queryFn: () => fetchTaskStats(params),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
+  });
+}
+
+export function useTaskManagers(enabled = true) {
+  return useQuery({
+    queryKey: ['taskManagers'],
+    queryFn: fetchTaskManagers,
+    enabled,
+    staleTime: 5 * 60_000,
   });
 }
 

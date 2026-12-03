@@ -64,7 +64,7 @@ class TestChatQuote:
         reply = resp.json()["reply"]
         assert reply["message_id"] == original["id"]
         assert reply["snippet"] == "какой документ"
-        assert reply["author_name"] == "Сотрудник"
+        assert reply["author_name"] == "Админ Тестовый"
         assert reply["selection_start"] == start
         assert reply["selection_end"] == end
         assert reply["deleted"] is False
@@ -128,7 +128,13 @@ class TestChatQuote:
         admin_token: str,
     ):
         rooms = await _rooms(client, partner_with_rooms)
-        foreign = await _admin_message(client, admin_token, rooms["tech_support"], "Сообщение техподдержки")
+        foreign = (
+            await client.post(
+                f"/api/v1/chat/rooms/{rooms['tech_support']}/messages",
+                json={"text": "Сообщение техподдержки"},
+                headers=auth(partner_with_rooms),
+            )
+        ).json()
 
         resp = await client.post(
             f"/api/v1/chat/rooms/{rooms['admin']}/messages",
@@ -184,7 +190,7 @@ class TestChatQuote:
         reply = next(m for m in messages if m["text"] == "Понял")["reply"]
         assert reply["deleted"] is True
         assert reply["snippet"] == "Договор"
-        assert reply["author_name"] == "Сотрудник"
+        assert reply["author_name"] == "Админ Тестовый"
 
     async def test_snippet_falls_back_to_message_start(
         self,

@@ -48,6 +48,8 @@ async def _seed():
             inn="7701234567",
             phone="+71234567890",
             status="active",
+            # Задачи и чаты админ видит по закреплённым за ним партнёрам.
+            manager_user_id=admin_user.id,
         )
         other_partner = Partner(
             user_id=other_user.id,

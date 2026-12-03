@@ -14,6 +14,7 @@ class ChatRoomRead(BaseModel):
     unread_count: int = 0
     partner_name: str | None = None
     partner_avatar_url: str | None = None
+    manager_name: str | None = None
 
     model_config = {"from_attributes": True}
 

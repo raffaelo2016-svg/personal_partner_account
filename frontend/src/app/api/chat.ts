@@ -10,6 +10,8 @@ export interface ChatRoomData {
   unread_count: number;
   partner_name?: string | null;
   partner_avatar_url?: string | null;
+  /** Ответственный за партнёра — для панели суперадмина. */
+  manager_name?: string | null;
 }
 
 /** Сводка реакций на одно сообщение: `me` — текущий пользователь уже поставил её. */

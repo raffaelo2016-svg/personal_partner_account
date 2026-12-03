@@ -19,6 +19,7 @@ import {
   Trash2,
   Upload,
   User,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -529,6 +530,12 @@ export default function TaskDetail() {
           <h1 className="mt-3 text-2xl font-semibold leading-tight text-gray-900 lg:text-3xl">{task.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
             <span>{task.assigned_to === 'partner' ? 'Задача от ЮРИТЕХ' : 'Задача для ЮРИТЕХ'}</span>
+            {task.permissions.is_admin && (
+              <span className="inline-flex items-center gap-1">
+                <UserCheck className="h-4 w-4" />
+                {task.manager_name ? `Ответственный: ${task.manager_name}` : 'Ответственный не назначен'}
+              </span>
+            )}
             {task.client ? (
               <Link to={`${clientPath}/${task.client.id}`} className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700">
                 <User className="h-4 w-4" />

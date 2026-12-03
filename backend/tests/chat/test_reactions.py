@@ -146,14 +146,14 @@ class TestToggleReaction:
         listed = await _partner_messages(client, partner_token, room_id)
         assert all(item["reactions"] == [] for item in listed)
 
-    async def test_counts_and_me_per_viewer(self, client: AsyncClient, partner_token, admin_token):
+    async def test_counts_and_me_per_viewer(self, client: AsyncClient, partner_token, super_admin_token):
         room_id = await _room_id(client, partner_token)
         message = await _send(client, partner_token, room_id)
 
-        # Партнёр ставит 👍, админ — 👍 и ❤️.
+        # Партнёр ставит 👍, суперадмин — 👍 и ❤️.
         assert (await _react(client, partner_token, message["id"], "👍")).status_code == 200
-        assert (await _react(client, admin_token, message["id"], "👍")).status_code == 200
-        assert (await _react(client, admin_token, message["id"], "❤️")).status_code == 200
+        assert (await _react(client, super_admin_token, message["id"], "👍")).status_code == 200
+        assert (await _react(client, super_admin_token, message["id"], "❤️")).status_code == 200
 
         as_partner = await _partner_messages(client, partner_token, room_id)
         partner_view = next(item for item in as_partner if item["id"] == message["id"])
@@ -162,7 +162,7 @@ class TestToggleReaction:
             {"emoji": "❤️", "count": 1, "me": False},
         ]
 
-        as_admin = await _admin_messages(client, admin_token, room_id)
+        as_admin = await _admin_messages(client, super_admin_token, room_id)
         admin_view = next(item for item in as_admin if item["id"] == message["id"])
         assert admin_view["reactions"] == [
             {"emoji": "👍", "count": 2, "me": True},
@@ -289,13 +289,13 @@ class TestReactionAccess:
 
 
 class TestReactionNotFound:
-    async def test_deleted_message_returns_404(self, client: AsyncClient, partner_token, admin_token):
+    async def test_deleted_message_returns_404(self, client: AsyncClient, partner_token, super_admin_token):
         room_id = await _room_id(client, partner_token)
         message = await _send(client, partner_token, room_id)
 
         deleted = await client.delete(
             f"/api/v1/admin/chat/rooms/{room_id}/messages/{message['id']}",
-            headers=auth(admin_token),
+            headers=auth(super_admin_token),
         )
         assert deleted.status_code == 204, deleted.text
 

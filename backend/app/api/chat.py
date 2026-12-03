@@ -115,7 +115,7 @@ async def post_message(
         body.text,
         partner_id=partner_id,
         reply=body.reply,
-        viewer_id=str(current_user.id),
+        viewer=current_user,
     )
 
     from app.models.chat import ChatRoom
@@ -130,7 +130,7 @@ async def post_message(
             str(current_user.id),
             "bot",
             ai_text,
-            viewer_id=str(current_user.id),
+            viewer=current_user,
         )
 
     await db.commit()
@@ -179,7 +179,7 @@ async def post_attachment(
             attachment_size=size,
             attachment_mime_type=mime_type,
             reply=reply,
-            viewer_id=str(current_user.id),
+            viewer=current_user,
         )
         await db.commit()
     except Exception:

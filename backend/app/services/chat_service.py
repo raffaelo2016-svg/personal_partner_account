@@ -151,15 +151,35 @@ async def _admin_recipient_ids(session: AsyncSession, partner: Partner | None) -
     """Кому адресовать уведомление о сообщении партнёра в admin-комнате.
 
     Сначала персональный администратор партнёра. Если он не назначен,
-    неактивен или больше не администратор — все действующие админы.
+    неактивен или больше не администратор — только суперадмины: чат
+    незакреплённого партнёра обычным админам не показывается.
     """
     if partner is not None and partner.manager_user_id is not None:
         manager = await session.get(User, partner.manager_user_id)
         if manager is not None and manager.is_active and manager.role in ADMIN_ROLES:
             return [manager.id]
 
-    rows = await session.execute(select(User.id).where(User.role.in_(ADMIN_ROLES), User.is_active.is_(True)))
+    rows = await session.execute(select(User.id).where(User.role == "super_admin", User.is_active.is_(True)))
     return list(rows.scalars().all())
+
+
+async def ensure_staff_room_access(
+    session: AsyncSession,
+    room: ChatRoom,
+    viewer: User,
+) -> None:
+    """Проверить, что сотрудник вправе открыть служебную комнату.
+
+    Суперадмин видит все комнаты. Обычный администратор — только admin-чаты
+    партнёров, закреплённых за ним. Техподдержка доступна только суперадмину.
+    """
+    if viewer.role == "super_admin":
+        return
+    if room.type == "admin":
+        partner = await session.get(Partner, room.partner_id)
+        if partner is not None and partner.manager_user_id == viewer.id:
+            return
+    raise Forbidden("Access denied")
 
 
 def _chat_notification_preview(message: ChatMessage) -> str:
@@ -396,15 +416,17 @@ async def send_message(
     attachment_mime_type: str | None = None,
     reply: ChatMessageReplyCreate | None = None,
     sync_to_bitrix: bool = True,
-    viewer_id: str | None = None,
+    viewer: User | None = None,
 ) -> ChatMessageRead:
     room = await session.get(ChatRoom, room_id)
     if not room:
         raise NotFound("Chat room not found")
     if partner_id and str(room.partner_id) != partner_id:
         raise Forbidden("Access denied")
-    if sender_type == "admin" and room.type not in STAFF_ROOM_TYPES:
-        raise Forbidden("Access denied")
+    if sender_type == "admin":
+        if room.type not in STAFF_ROOM_TYPES or viewer is None:
+            raise Forbidden("Access denied")
+        await ensure_staff_room_access(session, room, viewer)
 
     # Цитата проверяется до создания сообщения: чужой или удалённый оригинал
     # отклоняем целиком, чтобы не отправить половину ответа.
@@ -435,7 +457,7 @@ async def send_message(
 
     try:
         logger.info("chat_message_sent", room_id=room_id, sender_type=sender_type)
-        return (await _messages_to_read(session, [msg], viewer_id or sender_id))[0]
+        return (await _messages_to_read(session, [msg], str(viewer.id) if viewer else sender_id))[0]
     except Exception:
         if attachment_s3_key:
             await delete_file_async(attachment_s3_key)
@@ -446,6 +468,8 @@ async def delete_message(
     session: AsyncSession,
     room_id: str,
     message_id: str,
+    *,
+    viewer: User,
 ) -> tuple[str, str]:
     """Мягкое удаление сообщения администратором (видно всем участникам комнаты).
 
@@ -456,6 +480,7 @@ async def delete_message(
     room = await session.get(ChatRoom, room_id)
     if not room or room.type not in STAFF_ROOM_TYPES:
         raise NotFound("Admin chat room not found")
+    await ensure_staff_room_access(session, room, viewer)
 
     msg = await session.get(ChatMessage, message_id)
     if not msg or str(msg.room_id) != room_id:
@@ -474,9 +499,12 @@ async def list_admin_rooms(
     *,
     search: str | None = None,
     room_type: str = "admin",
-    viewer_id: str | None = None,
+    viewer: User,
 ) -> list[ChatRoomRead]:
-    """Чаты выбранного типа для панели администратора.
+    """Чаты выбранного типа, доступные сотруднику.
+
+    Суперадмин видит все комнаты. Обычный администратор — только admin-чаты
+    партнёров, закреплённых за ним; техподдержка ему недоступна.
 
     ``unread_count`` в admin-комнатах считается по уведомлениям текущего
     зрителя (этап 4 персонализации): у разных админов он свой. В
@@ -487,6 +515,13 @@ async def list_admin_rooms(
     from datetime import datetime as dt
 
     q = select(ChatRoom).where(ChatRoom.type == room_type)
+    if viewer.role != "super_admin":
+        if room_type != "admin":
+            return []
+        q = q.join(Partner, Partner.id == ChatRoom.partner_id).where(
+            Partner.manager_user_id == viewer.id,
+            Partner.deleted_at.is_(None),
+        )
     rooms = list((await session.execute(q)).scalars().all())
 
     partner_ids = {str(r.partner_id) for r in rooms}
@@ -494,6 +529,15 @@ async def list_admin_rooms(
     if partner_ids:
         p_rows = (await session.execute(select(Partner).where(Partner.id.in_(partner_ids)))).scalars().all()
         partners = {str(p.id): p for p in p_rows}
+
+    # Ответственные — для подписи в панели суперадмина.
+    manager_ids = {p.manager_user_id for p in partners.values() if p.manager_user_id is not None}
+    manager_names: dict = {}
+    if manager_ids:
+        manager_rows = (
+            await session.execute(select(User.id, User.full_name, User.email).where(User.id.in_(manager_ids)))
+        ).all()
+        manager_names = {row.id: _squeeze(row.full_name) or _squeeze(row.email) for row in manager_rows}
 
     # Аватары партнёров пачкой — один запрос на список комнат.
     partner_user_ids = {p.user_id for p in partners.values()}
@@ -544,8 +588,8 @@ async def list_admin_rooms(
 
     # Непрочитанное по комнатам: для admin-комнат — уведомления зрителя,
     # для остальных — прежний счётчик по статусу доставки.
-    if room_type == "admin" and viewer_id is not None:
-        unreads = await unread_chat_counts_by_room(session, viewer_id, room_ids)
+    if room_type == "admin":
+        unreads = await unread_chat_counts_by_room(session, str(viewer.id), room_ids)
     else:
         unread_q = (
             select(ChatMessage.room_id, func.count().label("cnt"))
@@ -575,6 +619,7 @@ async def list_admin_rooms(
                 unread_count=unreads.get(rid, 0),
                 partner_name=p.company_name if p else "Партнёр",
                 partner_avatar_url=partner_avatars.get(p.user_id) if p else None,
+                manager_name=manager_names.get(p.manager_user_id) if p else None,
             )
         )
 
@@ -592,11 +637,12 @@ async def get_admin_messages(
     *,
     limit: int = 50,
     before: str | None = None,
-    viewer_id: str | None = None,
+    viewer: User,
 ) -> list[ChatMessageRead]:
     room = await session.get(ChatRoom, room_id)
     if not room or room.type not in STAFF_ROOM_TYPES:
         raise NotFound("Admin chat room not found")
+    await ensure_staff_room_access(session, room, viewer)
 
     q = select(ChatMessage).where(ChatMessage.room_id == room_id, ChatMessage.deleted_at.is_(None))
     if before:
@@ -606,7 +652,7 @@ async def get_admin_messages(
 
     q = q.order_by(ChatMessage.created_at.desc()).limit(limit)
     rows = (await session.execute(q)).scalars().all()
-    return await _messages_to_read(session, list(reversed(rows)), viewer_id)
+    return await _messages_to_read(session, list(reversed(rows)), str(viewer.id))
 
 
 async def get_admin_message_events(
@@ -614,10 +660,12 @@ async def get_admin_message_events(
     room_id: str,
     *,
     limit: int = 100,
+    viewer: User,
 ) -> list[ChatMessageEventRead]:
     room = await session.get(ChatRoom, room_id)
     if not room or room.type != "admin":
         raise NotFound("Admin chat room not found")
+    await ensure_staff_room_access(session, room, viewer)
     events = list(
         (
             await session.scalars(
@@ -648,8 +696,17 @@ async def mark_messages_read(
     room_id: str,
     *,
     reader_role: str,
+    viewer: User | None = None,
 ) -> int:
     """Отметить сообщения как прочитанные. admin читает user-сообщения, partner читает admin-сообщения."""
+    if reader_role == "admin":
+        room = await session.get(ChatRoom, room_id)
+        if not room or room.type not in STAFF_ROOM_TYPES:
+            raise NotFound("Admin chat room not found")
+        if viewer is None:
+            raise Forbidden("Access denied")
+        await ensure_staff_room_access(session, room, viewer)
+
     sender_type_to_mark = "user" if reader_role == "admin" else "admin"
     from sqlalchemy import update
 

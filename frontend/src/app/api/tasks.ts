@@ -27,6 +27,9 @@ export interface TaskData {
   client_name?: string | null;
   partner_id?: string | null;
   partner_name?: string | null;
+  /** Персональный администратор партнёра — ответственный за задачу. */
+  manager_id?: string | null;
+  manager_name?: string | null;
   bitrix_sync_status: BitrixSyncStatus;
   bitrix_sync_error_code?: string | null;
   bitrix_task_id?: string | null;
@@ -145,8 +148,24 @@ export interface TaskFilters {
   assigned_to?: string;
   client_id?: string;
   search?: string;
+  /** Фильтр задач по ответственному администратору партнёра. */
+  manager_id?: string;
+  /** Задачи партнёров, за которыми ещё не закреплён администратор. */
+  unassigned?: boolean;
   page?: number;
   page_size?: number;
+}
+
+export interface TaskManager {
+  id: string;
+  name: string;
+  partners_count: number;
+}
+
+export interface TaskStatsFilters {
+  assigned_to?: string;
+  manager_id?: string;
+  unassigned?: boolean;
 }
 
 export interface TaskCreatePayload {
@@ -326,8 +345,14 @@ export async function fetchClientTaskFiles(clientId: string): Promise<TaskFileDa
   return res.data;
 }
 
-export async function fetchTaskStats(params?: { assigned_to?: string }): Promise<TaskStats> {
+export async function fetchTaskStats(params?: TaskStatsFilters): Promise<TaskStats> {
   const res = await apiClient.get<TaskStats>('/tasks/stats', { params });
+  return res.data;
+}
+
+/** Ответственные администраторы, за которыми закреплены партнёры. */
+export async function fetchTaskManagers(): Promise<TaskManager[]> {
+  const res = await apiClient.get<TaskManager[]>('/tasks/managers');
   return res.data;
 }
 
