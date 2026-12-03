@@ -68,6 +68,17 @@ class TaskFileRead(BaseModel):
     task_title: str | None = None
 
 
+class TaskMessageReplyRead(BaseModel):
+    """Цитата в обсуждении задачи. В Битрикс не уходит."""
+
+    message_id: str | None = None
+    author_name: str | None = None
+    snippet: str | None = None
+    selection_start: int | None = None
+    selection_end: int | None = None
+    deleted: bool = False
+
+
 class TaskMessageRead(BaseModel):
     id: str
     task_id: str
@@ -79,6 +90,7 @@ class TaskMessageRead(BaseModel):
     is_mine: bool
     bitrix_sync_status: str = "not_scheduled"
     bitrix_sync_error_code: str | None = None
+    reply: TaskMessageReplyRead | None = None
 
 
 class TaskEventRead(BaseModel):
@@ -149,8 +161,16 @@ class TaskDetailRead(TaskRead):
     permissions: TaskPermissions
 
 
+class TaskMessageReplyCreate(BaseModel):
+    message_id: str = Field(min_length=1, max_length=64)
+    snippet: str = Field(default="", max_length=1000)
+    selection_start: int | None = Field(default=None, ge=0)
+    selection_end: int | None = Field(default=None, ge=0)
+
+
 class TaskMessageCreate(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
+    reply: TaskMessageReplyCreate | None = None
 
 
 class TaskReviewRequest(BaseModel):

@@ -344,3 +344,60 @@ async def test_message_delivery_status_and_resend_permissions(client: AsyncClien
         headers=_headers(data["admin_token"]),
     )
     assert missing.status_code == 404
+
+
+async def test_task_chat_quote_keeps_author_and_fragment(client: AsyncClient, setup_db):
+    """Ответ на фрагмент: автор и текст сохраняются снимком."""
+    data = await _seed()
+    question = await client.post(
+        f"/api/v1/tasks/{data['task_id']}/messages",
+        json={"text": "Нужна выписка ЕГРН и договор"},
+        headers=_headers(data["partner_token"]),
+    )
+    assert question.status_code == 201
+    question_id = question.json()["id"]
+
+    answer = await client.post(
+        f"/api/v1/tasks/{data['task_id']}/messages",
+        json={
+            "text": "Договор приложил",
+            "reply": {
+                "message_id": question_id,
+                "snippet": "договор",
+                "selection_start": 24,
+                "selection_end": 31,
+            },
+        },
+        headers=_headers(data["admin_token"]),
+    )
+    assert answer.status_code == 201, answer.text
+    reply = answer.json()["reply"]
+    assert reply["message_id"] == question_id
+    assert reply["author_name"] == "Director"
+    assert reply["snippet"] == "договор"
+    assert reply["selection_start"] == 24
+    assert reply["deleted"] is False
+
+    messages = await client.get(
+        f"/api/v1/tasks/{data['task_id']}/messages",
+        headers=_headers(data["admin_token"]),
+    )
+    quoted = next(item for item in messages.json() if item["text"] == "Договор приложил")
+    assert quoted["reply"]["snippet"] == "договор"
+
+
+async def test_task_chat_quote_from_other_task_rejected(client: AsyncClient, setup_db):
+    data = await _seed()
+    foreign = await client.post(
+        f"/api/v1/tasks/{data['partner_task_id']}/messages",
+        json={"text": "Из другой задачи"},
+        headers=_headers(data["partner_token"]),
+    )
+    assert foreign.status_code == 201
+
+    response = await client.post(
+        f"/api/v1/tasks/{data['task_id']}/messages",
+        json={"text": "Цитирую чужое", "reply": {"message_id": foreign.json()["id"], "snippet": "другое"}},
+        headers=_headers(data["partner_token"]),
+    )
+    assert response.status_code == 400

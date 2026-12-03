@@ -8,7 +8,13 @@ from app.api.ws_chat import broadcast_message_deleted, broadcast_messages_read, 
 from app.core.dependencies import require_role
 from app.database import get_db
 from app.models.user import User
-from app.schemas.chat import ChatMessageCreate, ChatMessageEventRead, ChatMessageRead, ChatRoomRead
+from app.schemas.chat import (
+    ChatMessageCreate,
+    ChatMessageEventRead,
+    ChatMessageRead,
+    ChatMessageReplyCreate,
+    ChatRoomRead,
+)
 from app.schemas.chat_documents import (
     ChatDocumentAssignmentRead,
     ChatDocumentAssignRequest,
@@ -61,6 +67,7 @@ def _message_payload(msg: ChatMessageRead) -> dict:
         "attachment_mime_type": msg.attachment_mime_type,
         "created_at": str(msg.created_at),
         "reactions": [reaction.model_dump() for reaction in msg.reactions],
+        "reply": msg.reply.model_dump() if msg.reply else None,
     }
 
 
@@ -137,6 +144,7 @@ async def admin_post_message(
         str(current_user.id),
         "admin",
         body.text,
+        reply=body.reply,
         viewer_id=str(current_user.id),
     )
     await db.commit()
@@ -151,9 +159,23 @@ async def admin_post_attachment(
     room_id: str,
     text: str = Form(""),  # noqa: B008
     file: UploadFile = File(...),  # noqa: B008
+    reply_message_id: str | None = Form(None),  # noqa: B008
+    reply_snippet: str = Form(""),  # noqa: B008
+    reply_selection_start: int | None = Form(None),  # noqa: B008
+    reply_selection_end: int | None = Form(None),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user: User = Depends(require_role("admin")),  # noqa: B008
 ):
+    reply = (
+        ChatMessageReplyCreate(
+            message_id=reply_message_id,
+            snippet=reply_snippet,
+            selection_start=reply_selection_start,
+            selection_end=reply_selection_end,
+        )
+        if reply_message_id
+        else None
+    )
     s3_key, filename, size, mime_type = await upload_chat_file(file)
     try:
         msg = await send_message(
@@ -166,6 +188,7 @@ async def admin_post_attachment(
             attachment_filename=filename,
             attachment_size=size,
             attachment_mime_type=mime_type,
+            reply=reply,
             viewer_id=str(current_user.id),
         )
         await db.commit()

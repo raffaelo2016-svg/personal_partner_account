@@ -1,3 +1,4 @@
+import html
 import uuid
 
 import structlog
@@ -9,9 +10,17 @@ from app.core.exceptions import BadRequest, FileTooLarge, Forbidden, NotFound, U
 from app.models.chat import ChatMessage, ChatMessageEvent, ChatRoom
 from app.models.partner import Partner
 from app.models.user import User
-from app.schemas.chat import ChatMessageEventRead, ChatMessageRead, ChatReactionRead, ChatRoomRead
+from app.schemas.chat import (
+    ChatMessageEventRead,
+    ChatMessageRead,
+    ChatMessageReplyCreate,
+    ChatMessageReplyRead,
+    ChatReactionRead,
+    ChatRoomRead,
+)
 from app.services.avatar_service import build_avatar_url
 from app.services.chat_reactions import reactions_for_messages
+from app.services.chat_reply import author_label, prepare_offsets, prepare_snippet
 from app.services.notification_service import unread_chat_counts_by_room, upsert_chat_notification
 from app.services.s3_service import delete_file_async, get_presigned_url, upload_file_async
 from app.validation.files import (
@@ -40,6 +49,7 @@ def _msg_to_read(
     sender_name: str | None = None,
     sender_avatar_url: str | None = None,
     reactions: list[ChatReactionRead] | None = None,
+    reply: ChatMessageReplyRead | None = None,
 ) -> ChatMessageRead:
     return ChatMessageRead(
         id=str(m.id),
@@ -60,7 +70,69 @@ def _msg_to_read(
         created_at=m.created_at,
         deleted_at=m.deleted_at,
         reactions=reactions or [],
+        reply=reply,
     )
+
+
+def _reply_to_read(m: ChatMessage, *, deleted: bool) -> ChatMessageReplyRead | None:
+    """Цитата для ответа API. ``None`` — сообщение ни на что не отвечает."""
+    if not m.reply_author_name and not m.reply_snippet and not m.reply_attachment_filename:
+        return None
+    return ChatMessageReplyRead(
+        message_id=str(m.reply_to_id) if m.reply_to_id else None,
+        author_name=m.reply_author_name,
+        snippet=m.reply_snippet,
+        selection_start=m.reply_selection_start,
+        selection_end=m.reply_selection_end,
+        attachment_filename=m.reply_attachment_filename,
+        deleted=deleted or m.reply_to_id is None,
+    )
+
+
+async def _reply_deleted_flags(session: AsyncSession, messages: list[ChatMessage]) -> dict[uuid.UUID, bool]:
+    """Какие оригиналы цитат ещё живы — одним запросом на список сообщений."""
+    reply_ids = {m.reply_to_id for m in messages if m.reply_to_id is not None}
+    if not reply_ids:
+        return {}
+    alive_rows = await session.execute(
+        select(ChatMessage.id).where(
+            ChatMessage.id.in_(reply_ids),
+            ChatMessage.deleted_at.is_(None),
+        )
+    )
+    alive = {row[0] for row in alive_rows}
+    return {reply_id: reply_id not in alive for reply_id in reply_ids}
+
+
+async def _reply_snapshot(
+    session: AsyncSession,
+    room_id: str,
+    reply: ChatMessageReplyCreate | None,
+) -> dict:
+    """Поля цитаты для нового сообщения: автор и фрагмент — снимком."""
+    if reply is None:
+        return {}
+    try:
+        reply_id = uuid.UUID(reply.message_id)
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise BadRequest("Некорректная ссылка на сообщение") from exc
+
+    original = await session.get(ChatMessage, reply_id)
+    if original is None or str(original.room_id) != str(room_id) or original.deleted_at is not None:
+        raise BadRequest("Сообщение для цитаты не найдено")
+
+    profiles = await _sender_profiles(session, [original])
+    name, _avatar = profiles.get(original.sender_id, (None, None))
+    snippet = prepare_snippet(reply.snippet, html.unescape(original.text or ""))
+    start, end = prepare_offsets(snippet, reply.selection_start, reply.selection_end)
+    return {
+        "reply_to_id": original.id,
+        "reply_author_name": (name or author_label(original.sender_type))[:255],
+        "reply_snippet": html.escape(snippet, quote=True),
+        "reply_selection_start": start,
+        "reply_selection_end": end,
+        "reply_attachment_filename": original.attachment_filename,
+    }
 
 
 def _last_message_text(text: str | None, attachment_filename: str | None) -> str:
@@ -169,6 +241,7 @@ async def _messages_to_read(
     """
     profiles = await _sender_profiles(session, messages)
     reactions = await reactions_for_messages(session, [message.id for message in messages], viewer_id)
+    reply_deleted = await _reply_deleted_flags(session, messages)
     result = []
     for message in messages:
         name, avatar_url = profiles.get(message.sender_id, (None, None))
@@ -178,6 +251,10 @@ async def _messages_to_read(
                 sender_name=name,
                 sender_avatar_url=avatar_url,
                 reactions=reactions.get(str(message.id), []),
+                reply=_reply_to_read(
+                    message,
+                    deleted=reply_deleted.get(message.reply_to_id, False) if message.reply_to_id else True,
+                ),
             )
         )
     return result
@@ -317,6 +394,7 @@ async def send_message(
     attachment_filename: str | None = None,
     attachment_size: int | None = None,
     attachment_mime_type: str | None = None,
+    reply: ChatMessageReplyCreate | None = None,
     sync_to_bitrix: bool = True,
     viewer_id: str | None = None,
 ) -> ChatMessageRead:
@@ -328,6 +406,10 @@ async def send_message(
     if sender_type == "admin" and room.type not in STAFF_ROOM_TYPES:
         raise Forbidden("Access denied")
 
+    # Цитата проверяется до создания сообщения: чужой или удалённый оригинал
+    # отклоняем целиком, чтобы не отправить половину ответа.
+    reply_fields = await _reply_snapshot(session, room_id, reply)
+
     msg = ChatMessage(
         room_id=room_id,
         sender_id=sender_id if sender_type != "bot" else None,
@@ -337,6 +419,7 @@ async def send_message(
         attachment_filename=attachment_filename,
         attachment_size=attachment_size,
         attachment_mime_type=attachment_mime_type,
+        **reply_fields,
     )
     session.add(msg)
     await session.flush()

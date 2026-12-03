@@ -271,6 +271,7 @@ async def send_task_message_endpoint(
         user_id=str(current_user.id),
         partner_id=partner_id,
         text=body.text,
+        reply=body.reply,
     )
     await db.commit()
     return result

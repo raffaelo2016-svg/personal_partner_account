@@ -71,6 +71,16 @@ class TaskMessage(Base, TimestampMixin):
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True, default=None)
     text: Mapped[str] = mapped_column(Text)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, index=True)
+    # Цитата. Как и в чате кабинета, хранится снимком и в Битрикс не уходит.
+    reply_to_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("task_messages.id", ondelete="SET NULL"),
+        nullable=True,
+        default=None,
+    )
+    reply_author_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    reply_snippet: Mapped[str | None] = mapped_column(Text, default=None)
+    reply_selection_start: Mapped[int | None] = mapped_column(nullable=True, default=None)
+    reply_selection_end: Mapped[int | None] = mapped_column(nullable=True, default=None)
     origin: Mapped[str] = mapped_column(String(20), default="cabinet")
     bitrix_sync_status: Mapped[str] = mapped_column(String(20), default="not_scheduled")
     bitrix_sync_error_code: Mapped[str | None] = mapped_column(String(100), default=None)

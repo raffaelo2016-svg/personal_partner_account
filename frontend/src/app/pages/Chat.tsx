@@ -1,6 +1,6 @@
 import { renderChatText } from '@/app/utils/chatText';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Send, User, Bot, Loader2, WifiOff, Paperclip, FileText, X, LifeBuoy, Check } from 'lucide-react';
+import { Send, User, Bot, Loader2, WifiOff, Paperclip, FileText, X, LifeBuoy, Check, Quote } from 'lucide-react';
 import { useInfiniteQuery, useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import {
   fetchChatRooms,
@@ -19,6 +19,11 @@ import { useEmojiMap } from '../hooks/useEmoji';
 import EmojiPicker from '../components/EmojiPicker';
 import { insertAtCursor } from '../utils/emoji';
 import MessageStatus from '../components/ui/MessageStatus';
+import { ChatQuoteBlock, QuoteActionButton, QuoteComposerBar } from '../components/ChatQuote';
+import { useTextQuote } from '../hooks/useTextQuote';
+import { quoteFromReply, toQuotePayload, type QuotePayload, type QuoteView } from '../utils/quote';
+import { decodeChatText } from '../utils/chatText';
+import { revealQuotedMessage } from '../utils/quoteNavigation';
 import Avatar from '../components/Avatar';
 import { formatTime } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
@@ -46,6 +51,11 @@ export default function Chat() {
   const [inputText, setInputText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState('');
+  /** Черновик ответа на фрагмент: висит над полем ввода. */
+  const [quote, setQuote] = useState<QuoteView | null>(null);
+  /** Цитата, к которой надо прокрутить чат. */
+  const [pendingQuote, setPendingQuote] = useState<QuoteView | null>(null);
+  const quoteAttemptsRef = useRef(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
@@ -64,6 +74,7 @@ export default function Chat() {
     readerRole: 'partner',
     ownSenderType: 'user',
   });
+  const { selection, clear: clearSelection } = useTextQuote(Boolean(activeRoomId));
 
   const reactionMutation = useToggleChatReaction(applyReactionUpdate, 'chatMessages');
 
@@ -87,8 +98,17 @@ export default function Chat() {
   const cachedMessages = useMemo(() => (messagesData?.pages ?? []).flat(), [messagesData]);
 
   const sendMutation = useMutation({
-    mutationFn: ({ roomId, text, file }: { roomId: string; text: string; file?: File | null }) =>
-      file ? sendChatAttachment(roomId, text, file) : sendChatMessage(roomId, text),
+    mutationFn: ({
+      roomId,
+      text,
+      file,
+      reply,
+    }: {
+      roomId: string;
+      text: string;
+      file?: File | null;
+      reply?: QuotePayload;
+    }) => (file ? sendChatAttachment(roomId, text, file, reply) : sendChatMessage(roomId, text, reply)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['chatMessages', activeRoomId] });
       queryClient.invalidateQueries({ queryKey: ['chatRooms'] });
@@ -134,7 +154,7 @@ export default function Chat() {
     e.preventDefault();
     if ((!inputText.trim() && !selectedFile) || !activeRoomId) return;
     sendMutation.mutate(
-      { roomId: activeRoomId, text: inputText, file: selectedFile },
+      { roomId: activeRoomId, text: inputText, file: selectedFile, reply: toQuotePayload(quote) },
       {
         onSuccess: () => {
           setSelectedFile(null);
@@ -145,8 +165,46 @@ export default function Chat() {
       },
     );
     setInputText('');
+    setQuote(null);
     scrollToBottom();
   };
+
+  const handleStartQuote = useCallback(() => {
+    if (!selection) return;
+    setQuote(selection);
+    clearSelection();
+    window.getSelection()?.removeAllRanges();
+    messageInputRef.current?.focus();
+  }, [selection, clearSelection]);
+
+  // Переход по цитате: если сообщение ещё не загружено, подгружаем старые страницы.
+  useEffect(() => {
+    if (!pendingQuote?.messageId) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const revealed = revealQuotedMessage(container, pendingQuote.messageId, {
+      start: pendingQuote.selectionStart,
+      end: pendingQuote.selectionEnd,
+      text: pendingQuote.snippet ? decodeChatText(pendingQuote.snippet) : null,
+    });
+    if (revealed) {
+      setPendingQuote(null);
+      return;
+    }
+    if (hasNextPage && !isFetchingNextPage && quoteAttemptsRef.current < 5) {
+      quoteAttemptsRef.current += 1;
+      void fetchNextPage();
+      return;
+    }
+    setPendingQuote(null);
+  }, [pendingQuote, cachedMessages, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  // В другой комнате прошлая цитата неактуальна.
+  useEffect(() => {
+    setQuote(null);
+    setPendingQuote(null);
+    quoteAttemptsRef.current = 0;
+  }, [activeRoomId]);
 
   const handleEmojiPick = useCallback((token: string) => {
     const input = messageInputRef.current;
@@ -191,30 +249,57 @@ export default function Chat() {
     setSelectedFile(valid[0] ?? null);
   };
 
-  const renderAttachment = (msg: ChatMessageData, isOwn: boolean) => {
+  const handleQuoteAttachment = useCallback((msg: ChatMessageData, authorLabel: string) => {
+    setQuote({
+      messageId: msg.id,
+      authorName: authorLabel,
+      snippet: null,
+      selectionStart: null,
+      selectionEnd: null,
+      attachmentFilename: msg.attachment_filename ?? null,
+      deleted: false,
+    });
+    window.getSelection()?.removeAllRanges();
+    messageInputRef.current?.focus();
+  }, []);
+
+  const renderAttachment = (msg: ChatMessageData, isOwn: boolean, authorLabel: string) => {
     if (!msg.attachment_filename || !msg.attachment_url) return null;
     return (
-      <a
-        href={msg.attachment_url}
-        target="_blank"
-        rel="noreferrer"
-        translate="no"
-        className={`mt-2 flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors ${
-          isOwn
-            ? 'border-blue-400 bg-blue-500 hover:bg-blue-700 text-white'
-            : 'border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-900'
-        }`}
-      >
-        <FileText className="w-5 h-5 flex-shrink-0" />
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium">{msg.attachment_filename}</span>
-          {msg.attachment_size ? (
-            <span className={`block text-xs ${isOwn ? 'text-blue-100' : 'text-gray-500'}`}>
-              {formatFileSize(msg.attachment_size)}
-            </span>
-          ) : null}
-        </span>
-      </a>
+      <div className="group/attach relative mt-2">
+        <a
+          href={msg.attachment_url}
+          target="_blank"
+          rel="noreferrer"
+          translate="no"
+          className={`flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors ${
+            isOwn
+              ? 'border-blue-400 bg-blue-500 hover:bg-blue-700 text-white'
+              : 'border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-900'
+          }`}
+        >
+          <FileText className="w-5 h-5 flex-shrink-0" />
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-medium">{msg.attachment_filename}</span>
+            {msg.attachment_size ? (
+              <span className={`block text-xs ${isOwn ? 'text-blue-100' : 'text-gray-500'}`}>
+                {formatFileSize(msg.attachment_size)}
+              </span>
+            ) : null}
+          </span>
+        </a>
+        <button
+          type="button"
+          onClick={() => handleQuoteAttachment(msg, authorLabel)}
+          title="Ответить по документу"
+          aria-label="Ответить по документу"
+          className={`absolute right-1.5 top-1.5 rounded-md p-1 opacity-0 transition-opacity group-hover/attach:opacity-100 focus:opacity-100 ${
+            isOwn ? 'bg-white/20 text-white hover:bg-white/30' : 'bg-gray-200/80 text-gray-600 hover:bg-gray-200'
+          }`}
+        >
+          <Quote className="h-3.5 w-3.5" />
+        </button>
+      </div>
     );
   };
 
@@ -344,8 +429,15 @@ export default function Chat() {
                 </div>
               );
             }
+            const quoteInMessage = quoteFromReply(msg.reply);
+            const senderLabel = msg.sender_name?.trim() || (isUser ? 'Партнёр' : activeRoomTitle);
             return (
-              <div key={msg.id} className={`flex items-start gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}>
+              <div
+                key={msg.id}
+                data-chat-message={msg.id}
+                data-chat-message-author={senderLabel}
+                className={`flex items-start gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}
+              >
                 {!isUser && (
                   <Avatar
                     src={msg.sender_avatar_url}
@@ -357,8 +449,11 @@ export default function Chat() {
                 )}
                 <div className="max-w-md">
                   <div translate="no" className={`rounded-2xl px-4 py-3 ${isUser ? 'bg-blue-600 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>
-                    {msg.text ? <p>{renderChatText(msg.text, emojiByCode)}</p> : null}
-                    {renderAttachment(msg, isUser)}
+                    {quoteInMessage ? (
+                      <ChatQuoteBlock quote={quoteInMessage} own={isUser} onNavigate={setPendingQuote} />
+                    ) : null}
+                    {msg.text ? <p data-chat-message-text>{renderChatText(msg.text, emojiByCode)}</p> : null}
+                    {renderAttachment(msg, isUser, senderLabel)}
                   </div>
                   <ReactionBar
                     reactions={msg.reactions}
@@ -381,6 +476,7 @@ export default function Chat() {
           {activeRoomId && typingUsers[activeRoomId] && (
             <p className="text-xs text-gray-400 mb-2 animate-pulse">Печатает...</p>
           )}
+          {quote ? <QuoteComposerBar quote={quote} onClear={() => setQuote(null)} accent="blue" /> : null}
           {selectedFile && (
             <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2">
               <div className="flex min-w-0 items-center gap-2">
@@ -428,6 +524,7 @@ export default function Chat() {
           </form>
         </div>
       </div>
+      {selection ? <QuoteActionButton selection={selection} onQuote={handleStartQuote} /> : null}
     </div>
   );
 }

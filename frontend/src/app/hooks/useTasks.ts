@@ -1,3 +1,4 @@
+import type { QuotePayload } from '../utils/quote';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   TaskFilters,
@@ -169,7 +170,8 @@ export function useDeleteTaskFile(taskId: string | undefined) {
 export function useSendTaskMessage(taskId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (text: string) => sendTaskMessage(taskId!, text),
+    mutationFn: (input: { text: string; reply?: QuotePayload }) =>
+      sendTaskMessage(taskId!, input.text, input.reply),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['taskMessages', taskId] });
       queryClient.invalidateQueries({ queryKey: ['task', taskId] });

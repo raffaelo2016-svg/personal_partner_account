@@ -56,6 +56,19 @@ class ChatMessage(Base, TimestampMixin):
     attachment_size: Mapped[int | None] = mapped_column(nullable=True)
     attachment_mime_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
     origin: Mapped[str] = mapped_column(String(20), default="cabinet")
+    # Цитата (ответ на фрагмент). Живёт только в кабинете: в Битрикс не уходит
+    # и оттуда не приходит. Автор и текст фрагмента — снимок на момент отправки,
+    # поэтому цитата не ломается, если оригинал удалят или отредактируют.
+    reply_to_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="SET NULL"),
+        nullable=True,
+        default=None,
+    )
+    reply_author_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    reply_snippet: Mapped[str | None] = mapped_column(Text, default=None)
+    reply_selection_start: Mapped[int | None] = mapped_column(nullable=True, default=None)
+    reply_selection_end: Mapped[int | None] = mapped_column(nullable=True, default=None)
+    reply_attachment_filename: Mapped[str | None] = mapped_column(String(255), default=None)
     bitrix_sync_status: Mapped[str] = mapped_column(String(20), default="not_scheduled")
     bitrix_sync_error_code: Mapped[str | None] = mapped_column(String(100), default=None)
     bitrix_message_id: Mapped[str | None] = mapped_column(String(100), default=None)

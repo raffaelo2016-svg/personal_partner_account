@@ -7,7 +7,9 @@ from collections import defaultdict, deque
 
 import structlog
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
 
+from app.core.exceptions import BadRequest
 from app.core.security import decode_access_token
 from app.database import async_session
 
@@ -339,10 +341,30 @@ async def websocket_chat(ws: WebSocket):
                     await ws.send_json({"type": "error", "message": "Access denied"})
                     continue
 
+                # Цитата: битый объект не должен мешать отправить само сообщение.
+                reply = None
+                raw_reply = msg.get("reply")
+                if isinstance(raw_reply, dict):
+                    from app.schemas.chat import ChatMessageReplyCreate
+
+                    try:
+                        reply = ChatMessageReplyCreate.model_validate(raw_reply)
+                    except ValidationError:
+                        reply = None
+
                 async with async_session() as session:
                     from app.services.chat_service import get_ai_response, send_message
 
-                    result = await send_message(session, room_id, user_id, "user", text, viewer_id=user_id)
+                    try:
+                        result = await send_message(
+                            session, room_id, user_id, "user", text, reply=reply, viewer_id=user_id
+                        )
+                    except BadRequest:
+                        # Оригинал цитаты удалён или из другой комнаты — шлём без неё.
+                        if reply is None:
+                            raise
+                        logger.info("ws_chat_reply_dropped", room_id=room_id, user_id=user_id)
+                        result = await send_message(session, room_id, user_id, "user", text, viewer_id=user_id)
                     broadcast_payload = {
                         "id": result.id,
                         "room_id": result.room_id,
@@ -358,6 +380,7 @@ async def websocket_chat(ws: WebSocket):
                         "attachment_mime_type": result.attachment_mime_type,
                         "created_at": str(result.created_at),
                         "reactions": [reaction.model_dump() for reaction in result.reactions],
+                        "reply": result.reply.model_dump() if result.reply else None,
                     }
 
                     from app.models.chat import ChatRoom
@@ -389,6 +412,7 @@ async def websocket_chat(ws: WebSocket):
                             "attachment_mime_type": ai_msg.attachment_mime_type,
                             "created_at": str(ai_msg.created_at),
                             "reactions": [reaction.model_dump() for reaction in ai_msg.reactions],
+                            "reply": ai_msg.reply.model_dump() if ai_msg.reply else None,
                         },
                         target_user_ids=targets,
                     )

@@ -1,4 +1,5 @@
 import apiClient from './client';
+import type { QuotePayload } from '../utils/quote';
 import type { BitrixSyncStatus } from './clients';
 
 /** Кабинетная задача или задача, пришедшая из Битрикс24 через шлюз. */
@@ -73,6 +74,16 @@ export interface TaskFileData {
   task_title?: string | null;
 }
 
+/** Цитата в обсуждении задачи. В Битрикс24 не уходит. */
+export interface TaskMessageReply {
+  message_id: string | null;
+  author_name: string | null;
+  snippet: string | null;
+  selection_start: number | null;
+  selection_end: number | null;
+  deleted: boolean;
+}
+
 export interface TaskMessageData {
   id: string;
   task_id: string;
@@ -85,6 +96,8 @@ export interface TaskMessageData {
   /** Доставка в чат задачи Битрикс24: synced, pending, failed, not_scheduled. */
   bitrix_sync_status: string;
   bitrix_sync_error_code: string | null;
+  /** Цитата, если сообщение отвечает на фрагмент. */
+  reply?: TaskMessageReply | null;
 }
 
 export interface TaskEventData {
@@ -272,8 +285,15 @@ export async function fetchTaskMessages(id: string): Promise<TaskMessageData[]> 
   return res.data;
 }
 
-export async function sendTaskMessage(id: string, text: string): Promise<TaskMessageData> {
-  const res = await apiClient.post<TaskMessageData>(`/tasks/${id}/messages`, { text });
+export async function sendTaskMessage(
+  id: string,
+  text: string,
+  reply?: QuotePayload,
+): Promise<TaskMessageData> {
+  const res = await apiClient.post<TaskMessageData>(`/tasks/${id}/messages`, {
+    text,
+    ...(reply ? { reply } : {}),
+  });
   return res.data;
 }
 

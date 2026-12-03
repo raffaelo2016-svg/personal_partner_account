@@ -11,6 +11,7 @@ from app.schemas.chat import (
     ChatMessageCreate,
     ChatMessageReactionsRead,
     ChatMessageRead,
+    ChatMessageReplyCreate,
     ChatReactionToggle,
     ChatRoomRead,
 )
@@ -49,6 +50,7 @@ def _message_payload(msg: ChatMessageRead) -> dict:
         "attachment_mime_type": msg.attachment_mime_type,
         "created_at": str(msg.created_at),
         "reactions": [reaction.model_dump() for reaction in msg.reactions],
+        "reply": msg.reply.model_dump() if msg.reply else None,
     }
 
 
@@ -112,6 +114,7 @@ async def post_message(
         "user",
         body.text,
         partner_id=partner_id,
+        reply=body.reply,
         viewer_id=str(current_user.id),
     )
 
@@ -144,10 +147,24 @@ async def post_attachment(
     room_id: str,
     text: str = Form(""),  # noqa: B008
     file: UploadFile = File(...),  # noqa: B008
+    reply_message_id: str | None = Form(None),  # noqa: B008
+    reply_snippet: str = Form(""),  # noqa: B008
+    reply_selection_start: int | None = Form(None),  # noqa: B008
+    reply_selection_end: int | None = Form(None),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user: User = Depends(get_current_user),  # noqa: B008
 ):
     partner_id = await _get_partner_id_for_user(db, str(current_user.id))
+    reply = (
+        ChatMessageReplyCreate(
+            message_id=reply_message_id,
+            snippet=reply_snippet,
+            selection_start=reply_selection_start,
+            selection_end=reply_selection_end,
+        )
+        if reply_message_id
+        else None
+    )
     s3_key, filename, size, mime_type = await upload_chat_file(file)
     try:
         msg = await send_message(
@@ -161,6 +178,7 @@ async def post_attachment(
             attachment_filename=filename,
             attachment_size=size,
             attachment_mime_type=mime_type,
+            reply=reply,
             viewer_id=str(current_user.id),
         )
         await db.commit()

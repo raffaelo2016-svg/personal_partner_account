@@ -25,3 +25,11 @@
 .admin-nav-scroll::-webkit-scrollbar-thumb:hover {
   background: #64748b;
 }
+
+/* Подсветка фрагмента, на который перешли по цитате. Отдельный слой, чтобы
+   не менять разметку сообщения и не спорить с React. */
+::highlight(chat-quote) {
+  background-color: #fde68a;
+  color: #1f2937;
+}
+

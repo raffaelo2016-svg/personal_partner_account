@@ -1,4 +1,5 @@
 import apiClient from './client';
+import type { QuotePayload } from '../utils/quote';
 
 export interface ChatRoomData {
   id: string;
@@ -23,6 +24,17 @@ export interface ChatMessageReactionsResponse {
   reactions: ChatReaction[];
 }
 
+/** Цитата в сообщении: ответ на фрагмент текста или на файл. */
+export interface ChatMessageReply {
+  message_id: string | null;
+  author_name: string | null;
+  snippet: string | null;
+  selection_start: number | null;
+  selection_end: number | null;
+  attachment_filename?: string | null;
+  deleted: boolean;
+}
+
 export interface ChatMessageData {
   id: string;
   room_id: string;
@@ -41,6 +53,8 @@ export interface ChatMessageData {
   attachment_mime_type?: string | null;
   /** Агрегированные реакции, отсортированные бэкендом. */
   reactions: ChatReaction[];
+  /** Цитата, если сообщение отвечает на фрагмент. */
+  reply?: ChatMessageReply | null;
   created_at: string;
 }
 
@@ -53,6 +67,25 @@ export interface ChatMessageEventData {
   actor_id?: string | null;
   event_at: string;
   created_at: string;
+}
+
+/**
+ * Тело запроса «сообщение с файлом и цитатой».
+ *
+ * Цитата и файл едут одним multipart-запросом: на сервере это одно
+ * сообщение, а не два.
+ */
+export function chatAttachmentFormData(text: string, file: File, reply?: QuotePayload): FormData {
+  const formData = new FormData();
+  formData.append('text', text);
+  formData.append('file', file);
+  if (reply) {
+    formData.append('reply_message_id', reply.message_id);
+    formData.append('reply_snippet', reply.snippet);
+    if (reply.selection_start !== null) formData.append('reply_selection_start', String(reply.selection_start));
+    if (reply.selection_end !== null) formData.append('reply_selection_end', String(reply.selection_end));
+  }
+  return formData;
 }
 
 export async function fetchChatRooms(): Promise<ChatRoomData[]> {
@@ -68,8 +101,15 @@ export async function fetchChatMessages(
   return res.data;
 }
 
-export async function sendChatMessage(roomId: string, text: string): Promise<ChatMessageData> {
-  const res = await apiClient.post<ChatMessageData>(`/chat/rooms/${roomId}/messages`, { text });
+export async function sendChatMessage(
+  roomId: string,
+  text: string,
+  reply?: QuotePayload,
+): Promise<ChatMessageData> {
+  const res = await apiClient.post<ChatMessageData>(`/chat/rooms/${roomId}/messages`, {
+    text,
+    ...(reply ? { reply } : {}),
+  });
   return res.data;
 }
 
@@ -85,11 +125,13 @@ export async function toggleReaction(
   return res.data;
 }
 
-export async function sendChatAttachment(roomId: string, text: string, file: File): Promise<ChatMessageData> {
-  const formData = new FormData();
-  formData.append('text', text);
-  formData.append('file', file);
-  const res = await apiClient.post<ChatMessageData>(`/chat/rooms/${roomId}/attachments`, formData, {
+export async function sendChatAttachment(
+  roomId: string,
+  text: string,
+  file: File,
+  reply?: QuotePayload,
+): Promise<ChatMessageData> {
+  const res = await apiClient.post<ChatMessageData>(`/chat/rooms/${roomId}/attachments`, chatAttachmentFormData(text, file, reply), {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
   return res.data;
@@ -118,16 +160,25 @@ export async function fetchAdminChatMessageEvents(roomId: string): Promise<ChatM
   return res.data;
 }
 
-export async function sendAdminChatMessage(roomId: string, text: string): Promise<ChatMessageData> {
-  const res = await apiClient.post<ChatMessageData>(`/admin/chat/rooms/${roomId}/messages`, { text });
+export async function sendAdminChatMessage(
+  roomId: string,
+  text: string,
+  reply?: QuotePayload,
+): Promise<ChatMessageData> {
+  const res = await apiClient.post<ChatMessageData>(`/admin/chat/rooms/${roomId}/messages`, {
+    text,
+    ...(reply ? { reply } : {}),
+  });
   return res.data;
 }
 
-export async function sendAdminChatAttachment(roomId: string, text: string, file: File): Promise<ChatMessageData> {
-  const formData = new FormData();
-  formData.append('text', text);
-  formData.append('file', file);
-  const res = await apiClient.post<ChatMessageData>(`/admin/chat/rooms/${roomId}/attachments`, formData, {
+export async function sendAdminChatAttachment(
+  roomId: string,
+  text: string,
+  file: File,
+  reply?: QuotePayload,
+): Promise<ChatMessageData> {
+  const res = await apiClient.post<ChatMessageData>(`/admin/chat/rooms/${roomId}/attachments`, chatAttachmentFormData(text, file, reply), {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
   return res.data;

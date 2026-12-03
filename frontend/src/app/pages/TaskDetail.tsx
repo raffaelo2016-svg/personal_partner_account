@@ -35,6 +35,10 @@ import {
 } from '../hooks/useTasks';
 import { type TaskDetailData, type TaskEventData, type TaskFileData, type TaskMessageData } from '../api/tasks';
 import { DownloadTaskFileButton } from '../components/DownloadTaskFileButton';
+import { ChatQuoteBlock, QuoteActionButton, QuoteComposerBar } from '../components/ChatQuote';
+import { useTextQuote } from '../hooks/useTextQuote';
+import { quoteFromReply, toQuotePayload, type QuoteView } from '../utils/quote';
+import { revealQuotedMessage } from '../utils/quoteNavigation';
 import { formatTaskDeadline, isTaskOverdue } from '../utils/taskDeadline';
 import { isFinalTaskStatus, taskStatusLabel } from '../utils/taskStatus';
 import { formatDateTime } from '../utils/formatDate';
@@ -152,20 +156,27 @@ function MessageBubble({
   canResend,
   onResend,
   resending,
+  onNavigateQuote,
 }: {
   message: TaskMessageData;
   chatLinked: boolean;
   canResend: boolean;
   onResend: (messageId: string) => void;
   resending: boolean;
+  onNavigateQuote: (quote: QuoteView) => void;
 }) {
   // Статус доставки показываем только у задач, связанных с Битрикс24.
   const undelivered =
     chatLinked && (message.bitrix_sync_status === 'failed' || message.bitrix_sync_status === 'not_scheduled');
   const sending = chatLinked && message.bitrix_sync_status === 'pending';
+  const quoteInMessage = quoteFromReply(message.reply);
 
   return (
-    <div className={`flex ${message.is_mine ? 'justify-end' : 'justify-start'}`}>
+    <div
+      data-chat-message={message.id}
+      data-chat-message-author={message.author_name}
+      className={`flex ${message.is_mine ? 'justify-end' : 'justify-start'}`}
+    >
       <div className={`max-w-[85%] ${message.is_mine ? 'items-end' : 'items-start'} flex flex-col gap-1`}>
         <div className="flex items-baseline gap-2 px-1">
           <span className="text-xs font-semibold text-gray-700">{message.author_name}</span>
@@ -178,7 +189,15 @@ function MessageBubble({
               : 'bg-gray-100 text-gray-800 rounded-bl-md'
           }`}
         >
-          {message.text}
+          {quoteInMessage ? (
+            <ChatQuoteBlock
+              quote={quoteInMessage}
+              own={message.is_mine}
+              onNavigate={onNavigateQuote}
+              renderSnippet={(snippet) => snippet}
+            />
+          ) : null}
+          <span data-chat-message-text>{message.text}</span>
         </div>
         {sending && !undelivered && (
           <span className="px-1 text-[10px] text-gray-400">отправляется в Битрикс24…</span>
@@ -225,6 +244,12 @@ export default function TaskDetail() {
   const splitRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const taskChatScrollRef = useRef<HTMLDivElement>(null);
+  /** Черновик ответа на фрагмент: висит над полем ввода. */
+  const [quote, setQuote] = useState<QuoteView | null>(null);
+  /** Цитата, к которой надо прокрутить обсуждение. */
+  const [pendingQuote, setPendingQuote] = useState<QuoteView | null>(null);
+  const { selection, clear: clearSelection } = useTextQuote(Boolean(id));
 
   const messages = messagesData ?? task?.messages ?? [];
   const files = task?.files ?? [];
@@ -405,14 +430,42 @@ export default function TaskDetail() {
   const handleSend = async () => {
     const clean = text.trim();
     if (!clean || sendMessage.isPending) return;
+    const reply = toQuotePayload(quote);
     setText('');
+    setQuote(null);
     try {
-      await sendMessage.mutateAsync(clean);
+      await sendMessage.mutateAsync({ text: clean, reply });
     } catch {
       setText(clean);
       toast.error('Не удалось отправить сообщение');
     }
   };
+
+  const handleStartQuote = () => {
+    if (!selection) return;
+    setQuote(selection);
+    clearSelection();
+    window.getSelection()?.removeAllRanges();
+  };
+
+  // Все сообщения обсуждения загружаются сразу: переход к оригиналу без подгрузки.
+  useEffect(() => {
+    if (!pendingQuote?.messageId) return;
+    const container = taskChatScrollRef.current;
+    if (!container) return;
+    revealQuotedMessage(container, pendingQuote.messageId, {
+      start: pendingQuote.selectionStart,
+      end: pendingQuote.selectionEnd,
+      text: pendingQuote.snippet,
+    });
+    setPendingQuote(null);
+  }, [pendingQuote]);
+
+  // В другой задаче прошлая цитата неактуальна.
+  useEffect(() => {
+    setQuote(null);
+    setPendingQuote(null);
+  }, [id]);
 
   if (isLoading) {
     return (
@@ -818,7 +871,7 @@ export default function TaskDetail() {
             </span>
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          <div ref={taskChatScrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
             {messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center px-6 text-center">
                 <MessageSquare className="mb-3 h-9 w-9 text-gray-300" />
@@ -836,6 +889,7 @@ export default function TaskDetail() {
                   canResend={message.is_mine || Boolean(task?.permissions?.is_admin)}
                   resending={resendMessage.isPending && resendMessage.variables === message.id}
                   onResend={(messageId) => resendMessage.mutate(messageId)}
+                  onNavigateQuote={setPendingQuote}
                 />
               ))
             )}
@@ -843,6 +897,11 @@ export default function TaskDetail() {
           </div>
 
           <div className="border-t border-gray-100 p-3">
+            {quote ? (
+              <div className="mb-2">
+                <QuoteComposerBar quote={quote} onClear={() => setQuote(null)} accent="pink" />
+              </div>
+            ) : null}
             <div className="flex items-end gap-2 rounded-xl border border-gray-200 bg-gray-50 px-2 py-1.5 focus-within:border-pink-300 focus-within:bg-white">
               <textarea
                 value={text}
@@ -958,6 +1017,7 @@ export default function TaskDetail() {
           </div>
         </div>
       )}
+      {selection ? <QuoteActionButton selection={selection} onQuote={handleStartQuote} /> : null}
     </div>
   );
 }

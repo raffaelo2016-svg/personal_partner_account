@@ -26,12 +26,15 @@ from app.schemas.task import (
     TaskEventRead,
     TaskFileRead,
     TaskMessageRead,
+    TaskMessageReplyCreate,
+    TaskMessageReplyRead,
     TaskPermissions,
     TaskRead,
     TaskStats,
     TaskUpdate,
 )
 from app.services.audit import audit_log
+from app.services.chat_reply import prepare_offsets, prepare_snippet
 from app.services.display_names import MEMBER_LABEL, name_from, resolve_display_names
 from app.services.s3_service import delete_file_async, download_file_async, upload_file_async
 from app.validation.files import (
@@ -353,11 +356,77 @@ def _file_to_read(
     )
 
 
+def _reply_to_read(message: TaskMessage, *, deleted: bool) -> TaskMessageReplyRead | None:
+    if not message.reply_author_name and not message.reply_snippet:
+        return None
+    return TaskMessageReplyRead(
+        message_id=str(message.reply_to_id) if message.reply_to_id else None,
+        author_name=message.reply_author_name,
+        snippet=message.reply_snippet,
+        selection_start=message.reply_selection_start,
+        selection_end=message.reply_selection_end,
+        deleted=deleted or message.reply_to_id is None,
+    )
+
+
+async def _reply_deleted_flags(
+    session: AsyncSession,
+    messages: Sequence[TaskMessage],
+) -> dict[uuid.UUID, bool]:
+    """Какие оригиналы цитат ещё живы — одним запросом на список."""
+    reply_ids = {m.reply_to_id for m in messages if m.reply_to_id is not None}
+    if not reply_ids:
+        return {}
+    alive = set(
+        (
+            await session.execute(
+                select(TaskMessage.id).where(
+                    TaskMessage.id.in_(reply_ids),
+                    TaskMessage.deleted_at.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {reply_id: reply_id not in alive for reply_id in reply_ids}
+
+
+async def _reply_snapshot(
+    session: AsyncSession,
+    task: Task,
+    reply: TaskMessageReplyCreate | None,
+) -> dict:
+    """Поля цитаты для нового сообщения задачи: автор и фрагмент — снимком."""
+    if reply is None:
+        return {}
+    reply_id = _as_uuid(reply.message_id)
+    if not isinstance(reply_id, uuid.UUID):
+        raise BadRequest("Некорректная ссылка на сообщение")
+
+    original = await session.get(TaskMessage, reply_id)
+    if original is None or original.task_id != task.id or original.deleted_at is not None:
+        raise BadRequest("Сообщение для цитаты не найдено")
+
+    names = await _author_names(session, messages=[original])
+    author_name = original.external_author_name or name_from(names, original.author_id) or MEMBER_LABEL
+    snippet = prepare_snippet(reply.snippet, original.text)
+    start, end = prepare_offsets(snippet, reply.selection_start, reply.selection_end)
+    return {
+        "reply_to_id": original.id,
+        "reply_author_name": author_name[:255],
+        "reply_snippet": snippet,
+        "reply_selection_start": start,
+        "reply_selection_end": end,
+    }
+
+
 def _message_to_read(
     message: TaskMessage,
     *,
     user_id: str,
     names: Mapping[uuid.UUID, str] | None = None,
+    reply_deleted: bool = False,
 ) -> TaskMessageRead:
     author = message.author
     author_name = message.external_author_name or name_from(names, message.author_id) or MEMBER_LABEL
@@ -374,6 +443,7 @@ def _message_to_read(
         is_mine=author_id is not None and author_id == user_id,
         bitrix_sync_status=message.bitrix_sync_status,
         bitrix_sync_error_code=message.bitrix_sync_error_code,
+        reply=_reply_to_read(message, deleted=reply_deleted or message.reply_to_id is None),
     )
 
 
@@ -461,11 +531,20 @@ async def get_task_detail(
         and task.review_requested_at is None
     )
     names = await _author_names(session, messages=messages, events=events, files=files)
+    reply_deleted = await _reply_deleted_flags(session, messages)
     return TaskDetailRead(
         **base.model_dump(),
         client=_client_brief(task.client),
         files=[_file_to_read(f, user_id=user_id, is_admin=is_admin, task_title=task.title, names=names) for f in files],
-        messages=[_message_to_read(m, user_id=user_id, names=names) for m in messages],
+        messages=[
+            _message_to_read(
+                m,
+                user_id=user_id,
+                names=names,
+                reply_deleted=reply_deleted.get(m.reply_to_id, False) if m.reply_to_id else True,
+            )
+            for m in messages
+        ],
         events=[_event_to_read(e, names=names) for e in events],
         permissions=TaskPermissions(
             is_admin=is_admin,
@@ -648,7 +727,16 @@ async def list_task_messages(
         .all()
     )
     names = await _author_names(session, messages=messages)
-    return [_message_to_read(m, user_id=user_id, names=names) for m in messages]
+    reply_deleted = await _reply_deleted_flags(session, messages)
+    return [
+        _message_to_read(
+            m,
+            user_id=user_id,
+            names=names,
+            reply_deleted=reply_deleted.get(m.reply_to_id, False) if m.reply_to_id else True,
+        )
+        for m in messages
+    ]
 
 
 async def _queue_task_message_for_bitrix(session: AsyncSession, message: TaskMessage, task: Task) -> None:
@@ -689,6 +777,7 @@ async def send_task_message(
     user_id: str,
     partner_id: str | None,
     text: str,
+    reply: TaskMessageReplyCreate | None = None,
 ) -> TaskMessageRead:
     task = await _load_task_for_user(session, task_id, partner_id=partner_id)
     clean = text.strip()
@@ -696,7 +785,10 @@ async def send_task_message(
         raise BadRequest("Message cannot be empty")
     if len(clean) > 4000:
         raise BadRequest("Message is too long")
-    message = TaskMessage(task_id=task.id, author_id=_as_uuid(user_id), text=clean)
+    # Цитата проверяется до создания сообщения: чужой или удалённый оригинал
+    # отклоняем целиком.
+    reply_fields = await _reply_snapshot(session, task, reply)
+    message = TaskMessage(task_id=task.id, author_id=_as_uuid(user_id), text=clean, **reply_fields)
     session.add(message)
     await session.flush()
     await _queue_task_message_for_bitrix(session, message, task)

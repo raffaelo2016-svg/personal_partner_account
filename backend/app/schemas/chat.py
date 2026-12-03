@@ -18,8 +18,23 @@ class ChatRoomRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ChatMessageReplyCreate(BaseModel):
+    """Ссылка на фрагмент сообщения, на который отвечают.
+
+    ``snippet`` — уже видимый текст выделения (без HTML-экранирования):
+    сервер сохраняет его снимком. ``selection_start``/``selection_end`` —
+    границы фрагмента в тексте сообщения, нужны только для подсветки.
+    """
+
+    message_id: str = Field(min_length=1, max_length=64)
+    snippet: str = Field(default="", max_length=1000)
+    selection_start: int | None = Field(default=None, ge=0)
+    selection_end: int | None = Field(default=None, ge=0)
+
+
 class ChatMessageCreate(BaseModel):
     text: str = Field(min_length=1, max_length=5000)
+    reply: ChatMessageReplyCreate | None = None
 
     @field_validator("text")
     @classmethod
@@ -57,6 +72,22 @@ class ChatMessageReactionsRead(BaseModel):
     reactions: list[ChatReactionRead] = Field(default_factory=list)
 
 
+class ChatMessageReplyRead(BaseModel):
+    """Цитата в сообщении.
+
+    ``message_id`` пустой, если оригинала больше нет. ``deleted`` — оригинал
+    удалён (мягко) или недоступен: цитата остаётся читаемой, но перейти некуда.
+    """
+
+    message_id: str | None = None
+    author_name: str | None = None
+    snippet: str | None = None
+    selection_start: int | None = None
+    selection_end: int | None = None
+    attachment_filename: str | None = None
+    deleted: bool = False
+
+
 class ChatMessageRead(BaseModel):
     id: str
     room_id: str
@@ -76,6 +107,7 @@ class ChatMessageRead(BaseModel):
     created_at: datetime
     deleted_at: datetime | None = None
     reactions: list[ChatReactionRead] = Field(default_factory=list)
+    reply: ChatMessageReplyRead | None = None
 
     model_config = {"from_attributes": True}
 
