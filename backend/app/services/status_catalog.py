@@ -79,9 +79,7 @@ STATUS_DESCRIPTIONS: dict[ClientStatus, str] = {
     ClientStatus.PROCEEDINGS_TERMINATED: (
         "Суд прекратил производство по делу. Нужна причина. Возобновляется повторной подачей."
     ),
-    ClientStatus.RESTRUCTURING: (
-        "Суд ввёл реструктуризацию долгов: процедура идёт, план пока не утверждён."
-    ),
+    ClientStatus.RESTRUCTURING: ("Суд ввёл реструктуризацию долгов: процедура идёт, план пока не утверждён."),
     ClientStatus.CREDITORS_PLANS_APPROVED: (
         "Собрание кредиторов утвердило план реструктуризации или погашения долгов."
     ),
