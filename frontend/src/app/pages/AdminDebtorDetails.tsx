@@ -785,10 +785,10 @@ export default function AdminDebtorDetails() {
 
           {/* Документы */}
           <div id="client-files" className="bg-white rounded-xl border border-gray-200 p-6 scroll-mt-6">
-            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 grow basis-56">
                 <h3 className="font-semibold text-gray-900 flex items-center gap-2">
-                  <FileText className="w-5 h-5" />
+                  <FileText className="w-5 h-5 shrink-0" />
                   Первоначальные документы
                   {clientFiles.length > 0 ? (
                     <span className="ml-1 px-2 py-0.5 text-xs font-medium bg-gray-100 text-gray-600 rounded-full">
@@ -812,7 +812,7 @@ export default function AdminDebtorDetails() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={upload.isUploading}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                className="ml-auto inline-flex shrink-0 max-w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 max-sm:w-full"
               >
                 {upload.isUploading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
