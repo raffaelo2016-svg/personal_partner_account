@@ -1,7 +1,7 @@
 """Персонализация, этап 4: адресные уведомления о сообщениях в admin-чате.
 
 Проверяем: уведомление получает только персональный администратор партнёра
-(или все админы, если он не назначен), у каждого админа свой счётчик
+(или суперадмины, если он не назначен), у каждого админа свой счётчик
 непрочитанного, дубликаты не плодятся, открытие комнаты гасит уведомление
 только у открывшего. Bitrix не участвует: кабинетные уведомления от него
 не зависят.
@@ -94,7 +94,7 @@ class TestChatNotificationRecipients:
         assert await _unread_chat(client, admin_token) == 1
         assert await _unread_chat(client, second_admin_token) == 0
 
-    async def test_without_manager_all_admins_notified(
+    async def test_without_manager_only_superadmins_notified(
         self,
         client: AsyncClient,
         partner,
@@ -107,10 +107,12 @@ class TestChatNotificationRecipients:
 
         await _send_partner_message(client, partner_token, room["id"], "Общий вопрос")
 
-        for token in (admin_token, second_admin_token, super_admin_token):
-            chat = await _chat_notifications(client, token)
-            assert len(chat) == 1, "каждый действующий админ получает уведомление"
-            assert chat[0]["link"] == f"/admin/chat?room={room['id']}"
+        # Чат незакреплённого партнёра виден и уведомляет только суперадминов.
+        chat = await _chat_notifications(client, super_admin_token)
+        assert len(chat) == 1
+        assert chat[0]["link"] == f"/admin/chat?room={room['id']}"
+        assert await _chat_notifications(client, admin_token) == []
+        assert await _chat_notifications(client, second_admin_token) == []
 
     async def test_dedup_keeps_one_unread_row_and_updates_text(
         self,
@@ -185,39 +187,48 @@ class TestPerViewerCounts:
         rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(admin_token))).json()
         assert next(r for r in rooms if r["id"] == room["id"])["unread_count"] == 1
 
+        # Второй админ чужой чат не видит вовсе.
         other_rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(second_admin_token))).json()
-        assert next(r for r in other_rooms if r["id"] == room["id"])["unread_count"] == 0
+        assert other_rooms == []
 
     async def test_opening_room_marks_only_own_notifications_read(
         self,
         client: AsyncClient,
         partner,
         partner_token,
+        admin_user,
         admin_token,
         second_admin_token,
+        super_admin_token,
     ):
-        # Без персонального админа уведомление получают все, включая обоих.
+        await _assign(client, super_admin_token, str(admin_user.id), str(partner.id))
         room = await _admin_room(client, partner_token)
-        await _send_partner_message(client, partner_token, room["id"], "Всем админам")
+        await _send_partner_message(client, partner_token, room["id"], "Ответственному")
 
         assert await _unread_chat(client, admin_token) == 1
-        assert await _unread_chat(client, second_admin_token) == 1
+        assert await _unread_chat(client, super_admin_token) == 0
+
+        # Суперадмин открывает комнату, но чужое уведомление не гасит.
+        await client.get(f"/api/v1/admin/chat/rooms/{room['id']}/messages", headers=auth(super_admin_token))
+        assert await _unread_chat(client, admin_token) == 1
+        assert len(await _chat_notifications(client, admin_token, unread_only=True)) == 1
 
         await client.get(f"/api/v1/admin/chat/rooms/{room['id']}/messages", headers=auth(admin_token))
-
         assert await _unread_chat(client, admin_token) == 0
         assert await _chat_notifications(client, admin_token, unread_only=True) == []
-        # У второго админа уведомление остаётся непрочитанным.
-        assert await _unread_chat(client, second_admin_token) == 1
-        assert len(await _chat_notifications(client, second_admin_token, unread_only=True)) == 1
+        assert await _unread_chat(client, second_admin_token) == 0
 
     async def test_partner_delivery_status_still_updated(
         self,
         client: AsyncClient,
+        partner,
         partner_token,
+        admin_user,
         admin_token,
+        super_admin_token,
     ):
         """Глобальная отметка доставки для партнёра не изменилась (этап 4)."""
+        await _assign(client, super_admin_token, str(admin_user.id), str(partner.id))
         room = await _admin_room(client, partner_token)
         sent = await _send_partner_message(client, partner_token, room["id"], "Проверим галочки")
 
@@ -285,7 +296,7 @@ class TestNoBitrixDependency:
         client: AsyncClient,
         partner,
         partner_token,
-        admin_token,
+        super_admin_token,
     ):
         room = await _admin_room(client, partner_token)
         with patch(
@@ -296,7 +307,7 @@ class TestNoBitrixDependency:
             await _send_partner_message(client, partner_token, room["id"], "Кабинет без Bitrix")
 
         assert schedule.await_count == 1
-        assert len(await _chat_notifications(client, admin_token)) == 1
+        assert len(await _chat_notifications(client, super_admin_token)) == 1
 
     def test_notification_service_has_no_bitrix_imports(self):
         import inspect
@@ -307,22 +318,17 @@ class TestNoBitrixDependency:
         assert "bitrix" not in source
 
 
-async def _notification_rows(user_id: str) -> list:
+async def _notification_rows(user_id: str, notif_type: str | None = None) -> list:
     """Прямой запрос к БД: проверяем nullable-поле chat_room_id."""
     from sqlalchemy import select
 
     from app.models.notification import Notification
 
     async with async_session_test() as session:
-        return list(
-            (
-                await session.execute(
-                    select(Notification).where(Notification.user_id == user_id).order_by(Notification.created_at.asc())
-                )
-            )
-            .scalars()
-            .all()
-        )
+        stmt = select(Notification).where(Notification.user_id == user_id)
+        if notif_type is not None:
+            stmt = stmt.where(Notification.type == notif_type)
+        return list((await session.execute(stmt.order_by(Notification.created_at.asc()))).scalars().all())
 
 
 class TestNotificationRowShape:
@@ -333,11 +339,13 @@ class TestNotificationRowShape:
         partner_user,
         partner_token,
         admin_user,
+        super_admin_token,
     ):
+        await _assign(client, super_admin_token, str(admin_user.id), str(partner.id))
         room = await _admin_room(client, partner_token)
         await _send_partner_message(client, partner_token, room["id"], "Сохраним комнату")
 
-        admin_rows = await _notification_rows(str(admin_user.id))
+        admin_rows = await _notification_rows(str(admin_user.id), "chat_message")
         assert len(admin_rows) == 1
         assert str(admin_rows[0].chat_room_id) == room["id"]
         # У партнёра уведомлений нет.

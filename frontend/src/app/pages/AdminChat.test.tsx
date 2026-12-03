@@ -35,6 +35,7 @@ vi.mock('../hooks/useEmoji', () => ({
 }));
 
 import AdminChat from './AdminChat';
+import { useAuthStore } from '../store/authStore';
 
 const rooms: ChatRoomData[] = [
   {
@@ -83,7 +84,10 @@ beforeEach(() => {
   chatApi.fetchAdminChatMessageEvents.mockResolvedValue([]);
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useAuthStore.setState({ user: null });
+});
 
 describe('AdminChat: deep link ?room=<id>', () => {
   it('opens the room from the URL once the rooms are loaded', async () => {
@@ -123,5 +127,22 @@ describe('AdminChat: deep link ?room=<id>', () => {
       await router.navigate('/admin/chat?room=room-b');
     });
     expect(await activeRoomHeading()).toHaveTextContent('Бета');
+  });
+});
+
+describe('AdminChat: доступ к техподдержке', () => {
+  it('скрывает вкладку техподдержки у обычного админа', async () => {
+    useAuthStore.setState({ user: { id: 'admin-1', email: 'admin@test.com', role: 'admin' } });
+    renderChat('/admin/chat');
+
+    expect(await screen.findByText('Рабочие вопросы')).toBeInTheDocument();
+    expect(screen.queryByText('Техподдержка')).toBeNull();
+  });
+
+  it('показывает вкладку техподдержки суперадмину', async () => {
+    useAuthStore.setState({ user: { id: 'super-1', email: 'super@test.com', role: 'super_admin' } });
+    renderChat('/admin/chat');
+
+    expect(await screen.findByText('Техподдержка')).toBeInTheDocument();
   });
 });

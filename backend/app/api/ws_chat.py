@@ -3,6 +3,7 @@ import contextlib
 import html
 import json
 import time
+import uuid
 from collections import defaultdict, deque
 
 import structlog
@@ -143,7 +144,12 @@ manager = ConnectionManager()
 
 
 async def get_room_participant_ids(room_id: str) -> set[str]:
-    """Получить user_ids участников комнаты (partner.user_id + все админы)."""
+    """Кому доставлять события комнаты.
+
+    Партнёр-владелец, ответственный за партнёра администратор и действующие
+    суперадмины. Для техподдержки и чата незакреплённого партнёра
+    ответственного нет — остаются только суперадмины.
+    """
     from sqlalchemy import select
 
     from app.models.chat import ChatRoom
@@ -154,14 +160,14 @@ async def get_room_participant_ids(room_id: str) -> set[str]:
         room = await session.get(ChatRoom, room_id)
         if not room:
             return set()
-        # Partner user_id
         partner = await session.get(Partner, room.partner_id)
         user_ids: set[str] = set()
         if partner:
             user_ids.add(str(partner.user_id))
-        # All admin user_ids
-        admins = await session.execute(select(User.id).where(User.role.in_(["admin", "super_admin"])))
-        for row in admins:
+            if room.type == "admin" and partner.manager_user_id is not None:
+                user_ids.add(str(partner.manager_user_id))
+        supers = await session.execute(select(User.id).where(User.role == "super_admin", User.is_active.is_(True)))
+        for row in supers:
             user_ids.add(str(row[0]))
     return user_ids
 
@@ -342,7 +348,7 @@ async def websocket_chat(ws: WebSocket):
                 async with async_session() as session:
                     from app.services.chat_service import get_ai_response, send_message
 
-                    result = await send_message(session, room_id, user_id, "user", text, viewer_id=user_id)
+                    result = await send_message(session, room_id, user_id, "user", text)
                     broadcast_payload = {
                         "id": result.id,
                         "room_id": result.room_id,
@@ -366,7 +372,7 @@ async def websocket_chat(ws: WebSocket):
                     ai_msg = None
                     if room and room.type == "ai_assistant":
                         ai_text = await get_ai_response(text)
-                        ai_msg = await send_message(session, room_id, user_id, "bot", ai_text, viewer_id=user_id)
+                        ai_msg = await send_message(session, room_id, user_id, "bot", ai_text)
 
                     await session.commit()
 
@@ -409,10 +415,19 @@ async def websocket_chat(ws: WebSocket):
 
             elif msg_type == "read" and room_id:
                 async with async_session() as session:
+                    from app.core.exceptions import Forbidden
                     from app.services.chat_service import mark_messages_read
 
                     reader_role = msg.get("reader_role", "partner")
-                    count = await mark_messages_read(session, room_id, reader_role=reader_role)
+                    viewer = None
+                    if reader_role == "admin":
+                        from app.models.user import User
+
+                        viewer = await session.get(User, uuid.UUID(user_id))
+                    try:
+                        count = await mark_messages_read(session, room_id, reader_role=reader_role, viewer=viewer)
+                    except Forbidden:
+                        count = 0
                     if reader_role == "admin":
                         # Открытие комнаты админом гасит его адресное уведомление.
                         from app.services.notification_service import mark_chat_room_notifications_read
