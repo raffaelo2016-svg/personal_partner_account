@@ -125,6 +125,11 @@ async def second_admin_user():
     return await _create_user("integ_admin2@test.com", "admin123", "admin", full_name="Второй Админ")
 
 
+@pytest.fixture
+async def second_admin_token(client, second_admin_user):
+    return await _login(client, "integ_admin2@test.com", "admin123")
+
+
 # ── Helper: create client ──
 
 

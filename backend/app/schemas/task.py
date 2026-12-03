@@ -101,10 +101,21 @@ class TaskPermissions(BaseModel):
     can_change_status: bool = False
 
 
+class TaskManagerRead(BaseModel):
+    """Персональный администратор, за которым закреплены партнёры."""
+
+    id: str
+    name: str
+    partners_count: int = 0
+
+
 class TaskRead(BaseModel):
     id: str
     partner_id: str | None = None
     partner_name: str | None = None
+    # Ответственный администратор партнёра: по нему фильтруются задачи.
+    manager_id: str | None = None
+    manager_name: str | None = None
     client_id: str | None = None
     title: str
     description: str | None = None

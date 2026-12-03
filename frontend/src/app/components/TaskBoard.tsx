@@ -7,6 +7,8 @@ interface TaskBoardProps {
   tasks: TaskData[];
   basePath: string;
   showPartner?: boolean;
+  /** Показывать ответственного администратора (для суперадмина). */
+  showManager?: boolean;
 }
 
 const COLUMNS = [
@@ -31,7 +33,7 @@ const PRIORITY: Record<string, { label: string; className: string }> = {
   low: { label: 'Низкий', className: 'bg-gray-50 text-gray-600 border-gray-200' },
 };
 
-export default function TaskBoard({ tasks, basePath, showPartner = false }: TaskBoardProps) {
+export default function TaskBoard({ tasks, basePath, showPartner = false, showManager = false }: TaskBoardProps) {
   const grouped = new Map<string, TaskData[]>();
   COLUMNS.forEach((column) => grouped.set(column.key, []));
   tasks.forEach((task) => {
@@ -90,6 +92,11 @@ export default function TaskBoard({ tasks, basePath, showPartner = false }: Task
                           <p className="mt-1 truncate text-xs text-gray-500">
                             {task.client_name || task.bitrix_client_name || 'Без клиента'}
                           </p>
+                          {showManager && (
+                            <p className={`mt-0.5 truncate text-[10px] ${task.manager_name ? 'text-gray-400' : 'text-amber-600'}`}>
+                              {task.manager_name ? `Отв.: ${task.manager_name}` : 'Без ответственного'}
+                            </p>
+                          )}
                           {isGatewayTask && task.bitrix_author_name && (
                             <p className="mt-0.5 truncate text-[10px] text-gray-400">
                               Автор: {task.bitrix_author_name}
