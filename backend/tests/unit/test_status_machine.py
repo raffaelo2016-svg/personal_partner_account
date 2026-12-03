@@ -138,6 +138,7 @@ class TestStatusTransitionsMap:
         assert STATUS_TRANSITIONS[ClientStatus.COMPLETED] == [
             ClientStatus.AUCTION,
             ClientStatus.PLAN_EXECUTION,
+            ClientStatus.REALIZATION,
         ]
 
     def test_documents_collection_only_forward(self):
@@ -213,8 +214,8 @@ class TestStageCatalog:
     def test_statuses_of_stage_counts(self):
         assert len(statuses_of_stage(ClientStage.BEFORE_COURT)) == 3
         assert len(statuses_of_stage(ClientStage.COURT)) == 7
-        assert len(statuses_of_stage(ClientStage.RESTRUCTURING)) == 3
-        assert len(statuses_of_stage(ClientStage.REALIZATION)) == 3
+        assert len(statuses_of_stage(ClientStage.RESTRUCTURING)) == 4
+        assert len(statuses_of_stage(ClientStage.REALIZATION)) == 4
         assert statuses_of_stage(ClientStage.COMPLETED) == [ClientStatus.COMPLETED]
 
     def test_stages_match_linear_order(self):
@@ -240,12 +241,12 @@ class TestStageCatalog:
 
 
 class TestStatusCatalog:
-    """Справочник целиком: 17 статусов, подписи, пояснения, пометки, алиасы."""
+    """Справочник целиком: 19 статусов, подписи, пояснения, пометки, алиасы."""
 
     def test_seventeen_statuses(self):
-        assert len(ClientStatus) == 17
-        assert len(STATUS_ORDER) == 17
-        assert len(set(STATUS_ORDER)) == 17
+        assert len(ClientStatus) == 19
+        assert len(STATUS_ORDER) == 19
+        assert len(set(STATUS_ORDER)) == 19
 
     def test_status_order_covers_enum(self):
         assert set(STATUS_ORDER) == set(ClientStatus)
@@ -295,18 +296,17 @@ class TestStatusCatalog:
         assert COMMENT_REQUIRED[ClientStatus.APPLICATION_RETURNED] == "Опишите требования суда"
 
     def test_legacy_aliases(self):
-        assert LEGACY_STATUS_ALIASES == {
-            "documents_decision": ClientStatus.CASE_NUMBER_ASSIGNED,
-            "restructuring": ClientStatus.PLAN_EXECUTION,
-            "realization": ClientStatus.AUCTION,
-        }
+        # ``restructuring`` и ``realization`` вернулись как статусы, поэтому
+        # алиас остался только для выведенного кода.
+        assert LEGACY_STATUS_ALIASES == {"documents_decision": ClientStatus.CASE_NUMBER_ASSIGNED}
         for old_code in LEGACY_STATUS_ALIASES:
             assert old_code not in {status.value for status in ClientStatus}
 
     def test_normalize_status(self):
         assert normalize_status("documents_decision") is ClientStatus.CASE_NUMBER_ASSIGNED
-        assert normalize_status("restructuring") is ClientStatus.PLAN_EXECUTION
-        assert normalize_status("realization") is ClientStatus.AUCTION
+        # Эти коды снова живые статусы, а не алиасы.
+        assert normalize_status("restructuring") is ClientStatus.RESTRUCTURING
+        assert normalize_status("realization") is ClientStatus.REALIZATION
         assert normalize_status("auction") is ClientStatus.AUCTION
         assert normalize_status(ClientStatus.COMPLETED) is ClientStatus.COMPLETED
         assert normalize_status("  waiting_hearing  ") is ClientStatus.WAITING_HEARING
@@ -327,13 +327,13 @@ class TestGetStatusIndex:
         assert _get_status_index("documents_collection") == 0
 
     def test_last_status(self):
-        assert _get_status_index("completed") == 16
+        assert _get_status_index("completed") == 18
 
     def test_middle_status(self):
         assert _get_status_index("waiting_hearing") == 6
 
     def test_legacy_alias(self):
-        assert _get_status_index("realization") == _get_status_index("auction")
+        assert _get_status_index("documents_decision") == _get_status_index("case_number_assigned")
 
     def test_invalid_status(self):
         assert _get_status_index("nonexistent") == -1
@@ -343,7 +343,7 @@ class TestGetStatusIndex:
 
     def test_monotonic(self):
         indices = [_get_status_index(status.value) for status in LINEAR_STATUS_ORDER]
-        assert indices == list(range(17))
+        assert indices == list(range(19))
 
 
 class TestClientStatusEnum:
@@ -361,12 +361,12 @@ class TestClientStatusEnum:
             ClientStatus("invalid")
 
     def test_old_codes_removed(self):
-        for old_code in ("documents_decision", "restructuring", "realization"):
-            with pytest.raises(ValueError):
-                ClientStatus(old_code)
+        # ``documents_decision`` выведен; ``restructuring``/``realization`` снова в строю.
+        with pytest.raises(ValueError):
+            ClientStatus("documents_decision")
 
     def test_count(self):
-        assert len(ClientStatus) == 17
+        assert len(ClientStatus) == 19
 
     def test_stage_count(self):
         assert len(ClientStage) == 5

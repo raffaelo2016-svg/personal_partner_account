@@ -29,13 +29,14 @@ class ClientStage(StrEnum):
 
 
 class ClientStatus(StrEnum):
-    """17 бизнес-статусов клиента, порядок — как в docs/STATUSES_17.md.
+    """19 бизнес-статусов клиента, порядок — как в docs/STATUSES_17.md.
 
     Код ``waiting_hearing`` сохранён с прежних времён: изменилась только
     подпись («Назначено заседание»), поэтому старые записи в базе живут.
-    Старые коды ``documents_decision``, ``restructuring``, ``realization``
-    выводятся из оборота — см. ``LEGACY_STATUS_ALIASES`` в
-    ``app/services/status_catalog.py``.
+    Коды ``restructuring`` и ``realization`` вернулись 03.12.2026 как статусы
+    «процедура введена» внутри одноимённых этапов. Старым кодом из оборота
+    выведен только ``documents_decision`` — см. ``LEGACY_STATUS_ALIASES``
+    в ``app/services/status_catalog.py``.
     """
 
     DOCUMENTS_COLLECTION = "documents_collection"
@@ -48,10 +49,12 @@ class ClientStatus(StrEnum):
     HEARING_POSTPONED = "hearing_postponed"
     LOCAL_SETTLEMENT = "local_settlement"
     PROCEEDINGS_TERMINATED = "proceedings_terminated"
+    RESTRUCTURING = "restructuring"
     CREDITORS_PLANS_APPROVED = "creditors_plans_approved"
     PLAN_APPROVED_BY_COURT = "plan_approved_by_court"
     PLAN_EXECUTION = "plan_execution"
     CREDITORS_TO_REALIZATION = "creditors_to_realization"
+    REALIZATION = "realization"
     EXCLUDED_FROM_MASS = "excluded_from_mass"
     AUCTION = "auction"
     COMPLETED = "completed"

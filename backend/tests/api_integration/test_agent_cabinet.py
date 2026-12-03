@@ -170,7 +170,11 @@ async def test_accrual_on_procedure_started_once(client, db_session):
 
 @pytest.mark.asyncio
 async def test_accrual_works_with_legacy_env_status(client, db_session, monkeypatch):
-    """Старое значение AGENT_ACCRUAL_STATUS=restructuring = новый plan_execution."""
+    """AGENT_ACCRUAL_STATUS=restructuring теперь указывает на статус «Реструктуризация».
+
+    Код снова стал настоящим статусом (03.12.2026), поэтому начисление срабатывает
+    на введении процедуры, а не на «Выполнении плана РД».
+    """
     await _register_agent(client)
     agent = (await db_session.execute(select(Agent))).scalar_one()
     admin = await _make_admin(db_session)
@@ -182,12 +186,12 @@ async def test_accrual_works_with_legacy_env_status(client, db_session, monkeypa
         partner_id=partner.id,
         type="in_court",
         full_name="Клиент Легаси",
-        status="plan_approved_by_court",
+        status="waiting_hearing",
     )
     db_session.add(client_row)
     await db_session.commit()
 
-    await change_status(db_session, str(client_row.id), "plan_execution", user_id=str(admin.id))
+    await change_status(db_session, str(client_row.id), "restructuring", user_id=str(admin.id))
     await db_session.commit()
 
     accruals = (await db_session.execute(select(AgentAccrual))).scalars().all()

@@ -85,8 +85,9 @@ describe('getStatusLabel', () => {
 
   it('maps legacy codes through the catalog aliases', () => {
     expect(getStatusLabel('documents_decision')).toBe('Присвоен номер');
-    expect(getStatusLabel('restructuring')).toBe('Выполнение плана РД');
-    expect(getStatusLabel('realization')).toBe('Торги');
+    // Эти коды снова живые статусы, а не алиасы.
+    expect(getStatusLabel('restructuring')).toBe('Реструктуризация');
+    expect(getStatusLabel('realization')).toBe('Реализация');
   });
 
   it('returns raw status for unknown', () => {
@@ -144,9 +145,9 @@ describe('getStatusDotClass', () => {
 });
 
 describe('STATUS_LABELS completeness', () => {
-  it('has labels for all 17 statuses', () => {
-    expect(Object.keys(STATUS_LABELS)).toHaveLength(17);
-    expect(CLIENT_STATUSES).toHaveLength(17);
+  it('has labels for all 19 statuses', () => {
+    expect(Object.keys(STATUS_LABELS)).toHaveLength(19);
+    expect(CLIENT_STATUSES).toHaveLength(19);
     for (const status of CLIENT_STATUSES) {
       expect(STATUS_LABELS[status]).toBeTruthy();
     }
@@ -421,7 +422,7 @@ describe('status transitions validity', () => {
   });
 
   it('every status has at least one transition', () => {
-    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(17);
+    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(19);
     for (const status of CLIENT_STATUSES) {
       expect(ALLOWED_TRANSITIONS[status].length).toBeGreaterThanOrEqual(1);
     }

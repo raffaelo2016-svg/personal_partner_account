@@ -11,7 +11,7 @@ class TestDashboardCategories:
 
     def test_in_court_count(self):
         # «В суде» — широкий разрез: суд + реструктуризация + реализация.
-        assert len(IN_COURT_STATUSES) == 13
+        assert len(IN_COURT_STATUSES) == 15
 
     def test_completed_is_only_completed(self):
         """«Завершено» — единственный финальный статус; реализация — свой этап."""

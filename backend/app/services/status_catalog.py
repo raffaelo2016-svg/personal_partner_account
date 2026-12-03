@@ -1,4 +1,4 @@
-"""Единый справочник бизнес-статусов клиента: 17 статусов и 5 этапов.
+"""Единый справочник бизнес-статусов клиента: 19 статусов и 5 этапов.
 
 Источник истины — ``docs/STATUSES_17.md`` (решение от 02.12.2026). Порядок,
 подписи, этапы, пометки, обязательные поля и правила переходов живут только
@@ -11,7 +11,7 @@ client.status)``) работает без преобразований.
 
 from app.models.enums import ClientStage, ClientStatus
 
-# Порядок таблицы статусов (1..17): он же порядок в выпадающих списках,
+# Порядок таблицы статусов (1..19): он же порядок в выпадающих списках,
 # в аналитике и в линейном прогрессе.
 STATUS_ORDER: list[ClientStatus] = [
     ClientStatus.DOCUMENTS_COLLECTION,
@@ -24,10 +24,12 @@ STATUS_ORDER: list[ClientStatus] = [
     ClientStatus.HEARING_POSTPONED,
     ClientStatus.LOCAL_SETTLEMENT,
     ClientStatus.PROCEEDINGS_TERMINATED,
+    ClientStatus.RESTRUCTURING,
     ClientStatus.CREDITORS_PLANS_APPROVED,
     ClientStatus.PLAN_APPROVED_BY_COURT,
     ClientStatus.PLAN_EXECUTION,
     ClientStatus.CREDITORS_TO_REALIZATION,
+    ClientStatus.REALIZATION,
     ClientStatus.EXCLUDED_FROM_MASS,
     ClientStatus.AUCTION,
     ClientStatus.COMPLETED,
@@ -44,10 +46,12 @@ STATUS_LABELS: dict[ClientStatus, str] = {
     ClientStatus.HEARING_POSTPONED: "Перенос заседания",
     ClientStatus.LOCAL_SETTLEMENT: "Локальное мировое",
     ClientStatus.PROCEEDINGS_TERMINATED: "Производство прекращено",
+    ClientStatus.RESTRUCTURING: "Реструктуризация",
     ClientStatus.CREDITORS_PLANS_APPROVED: "Соб. кред. утверждение планов",
     ClientStatus.PLAN_APPROVED_BY_COURT: "Утв. плана в суде",
     ClientStatus.PLAN_EXECUTION: "Выполнение плана РД",
     ClientStatus.CREDITORS_TO_REALIZATION: "Соб. кред. переход в РИ",
+    ClientStatus.REALIZATION: "Реализация",
     ClientStatus.EXCLUDED_FROM_MASS: "Исключение КМ",
     ClientStatus.AUCTION: "Торги",
     ClientStatus.COMPLETED: "Завершено",
@@ -75,6 +79,9 @@ STATUS_DESCRIPTIONS: dict[ClientStatus, str] = {
     ClientStatus.PROCEEDINGS_TERMINATED: (
         "Суд прекратил производство по делу. Нужна причина. Возобновляется повторной подачей."
     ),
+    ClientStatus.RESTRUCTURING: (
+        "Суд ввёл реструктуризацию долгов: процедура идёт, план пока не утверждён."
+    ),
     ClientStatus.CREDITORS_PLANS_APPROVED: (
         "Собрание кредиторов утвердило план реструктуризации или погашения долгов."
     ),
@@ -85,6 +92,7 @@ STATUS_DESCRIPTIONS: dict[ClientStatus, str] = {
     ClientStatus.CREDITORS_TO_REALIZATION: (
         "Собрание кредиторов решило перейти от реструктуризации к реализации имущества."
     ),
+    ClientStatus.REALIZATION: "Суд ввёл реализацию имущества: процедура идёт, имущество готовят к торгам.",
     ClientStatus.EXCLUDED_FROM_MASS: (
         "Суд исключил имущество из конкурсной массы (единственное жильё, личные вещи), оно не продаётся."
     ),
@@ -103,10 +111,12 @@ STATUS_STAGE: dict[ClientStatus, ClientStage] = {
     ClientStatus.HEARING_POSTPONED: ClientStage.COURT,
     ClientStatus.LOCAL_SETTLEMENT: ClientStage.COURT,
     ClientStatus.PROCEEDINGS_TERMINATED: ClientStage.COURT,
+    ClientStatus.RESTRUCTURING: ClientStage.RESTRUCTURING,
     ClientStatus.CREDITORS_PLANS_APPROVED: ClientStage.RESTRUCTURING,
     ClientStatus.PLAN_APPROVED_BY_COURT: ClientStage.RESTRUCTURING,
     ClientStatus.PLAN_EXECUTION: ClientStage.RESTRUCTURING,
     ClientStatus.CREDITORS_TO_REALIZATION: ClientStage.REALIZATION,
+    ClientStatus.REALIZATION: ClientStage.REALIZATION,
     ClientStatus.EXCLUDED_FROM_MASS: ClientStage.REALIZATION,
     ClientStatus.AUCTION: ClientStage.REALIZATION,
     ClientStatus.COMPLETED: ClientStage.COMPLETED,
@@ -126,10 +136,12 @@ STATUS_FLAG: dict[ClientStatus, str | None] = {
     ClientStatus.HEARING_POSTPONED: "action",
     ClientStatus.LOCAL_SETTLEMENT: None,
     ClientStatus.PROCEEDINGS_TERMINATED: "stop",
+    ClientStatus.RESTRUCTURING: None,
     ClientStatus.CREDITORS_PLANS_APPROVED: None,
     ClientStatus.PLAN_APPROVED_BY_COURT: None,
     ClientStatus.PLAN_EXECUTION: None,
     ClientStatus.CREDITORS_TO_REALIZATION: None,
+    ClientStatus.REALIZATION: None,
     ClientStatus.EXCLUDED_FROM_MASS: None,
     ClientStatus.AUCTION: None,
     ClientStatus.COMPLETED: "final",
@@ -180,6 +192,7 @@ STATUS_TRANSITIONS: dict[ClientStatus, list[ClientStatus]] = {
     ClientStatus.WAITING_HEARING: [
         ClientStatus.HEARING_POSTPONED,
         ClientStatus.LOCAL_SETTLEMENT,
+        ClientStatus.RESTRUCTURING,
         ClientStatus.CREDITORS_PLANS_APPROVED,
         ClientStatus.CREDITORS_TO_REALIZATION,
         ClientStatus.PROCEEDINGS_TERMINATED,
@@ -191,6 +204,11 @@ STATUS_TRANSITIONS: dict[ClientStatus, list[ClientStatus]] = {
         ClientStatus.CREDITORS_TO_REALIZATION,
     ],
     ClientStatus.PROCEEDINGS_TERMINATED: [ClientStatus.SENT_TO_COURT],
+    ClientStatus.RESTRUCTURING: [
+        ClientStatus.CREDITORS_PLANS_APPROVED,
+        ClientStatus.PLAN_APPROVED_BY_COURT,
+        ClientStatus.PROCEEDINGS_TERMINATED,
+    ],
     ClientStatus.CREDITORS_PLANS_APPROVED: [
         ClientStatus.PLAN_APPROVED_BY_COURT,
         ClientStatus.CREDITORS_TO_REALIZATION,
@@ -203,6 +221,12 @@ STATUS_TRANSITIONS: dict[ClientStatus, list[ClientStatus]] = {
     ],
     ClientStatus.PLAN_EXECUTION: [ClientStatus.CREDITORS_TO_REALIZATION, ClientStatus.COMPLETED],
     ClientStatus.CREDITORS_TO_REALIZATION: [
+        ClientStatus.REALIZATION,
+        ClientStatus.EXCLUDED_FROM_MASS,
+        ClientStatus.AUCTION,
+        ClientStatus.COMPLETED,
+    ],
+    ClientStatus.REALIZATION: [
         ClientStatus.EXCLUDED_FROM_MASS,
         ClientStatus.AUCTION,
         ClientStatus.COMPLETED,
@@ -213,14 +237,14 @@ STATUS_TRANSITIONS: dict[ClientStatus, list[ClientStatus]] = {
         ClientStatus.EXCLUDED_FROM_MASS,
         ClientStatus.CREDITORS_TO_REALIZATION,
     ],
-    ClientStatus.COMPLETED: [ClientStatus.AUCTION, ClientStatus.PLAN_EXECUTION],
+    ClientStatus.COMPLETED: [ClientStatus.AUCTION, ClientStatus.PLAN_EXECUTION, ClientStatus.REALIZATION],
 }
 
 # Старые коды, которые ещё приходят из Битрикс24, из env и от старых записей.
 LEGACY_STATUS_ALIASES: dict[str, ClientStatus] = {
+    # Остался только этот код: ``restructuring`` и ``realization`` снова стали
+    # статусами 03.12.2026, поэтому алиасы для них больше не нужны.
     "documents_decision": ClientStatus.CASE_NUMBER_ASSIGNED,
-    "restructuring": ClientStatus.PLAN_EXECUTION,
-    "realization": ClientStatus.AUCTION,
 }
 
 

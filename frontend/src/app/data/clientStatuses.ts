@@ -20,7 +20,7 @@ import {
 import type { ComponentType } from 'react';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Каталог статусов дела: 17 статусов, 5 этапов.
+// Каталог статусов дела: 19 статусов, 5 этапов.
 // Источник истины — docs/STATUSES_17.md.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -35,10 +35,12 @@ export const CLIENT_STATUSES = [
   'hearing_postponed',
   'local_settlement',
   'proceedings_terminated',
+  'restructuring',
   'creditors_plans_approved',
   'plan_approved_by_court',
   'plan_execution',
   'creditors_to_realization',
+  'realization',
   'excluded_from_mass',
   'auction',
   'completed',
@@ -97,10 +99,12 @@ export const STATUS_STAGE: Record<ClientStatus, ClientStage> = {
   hearing_postponed: 'court',
   local_settlement: 'court',
   proceedings_terminated: 'court',
+  restructuring: 'restructuring',
   creditors_plans_approved: 'restructuring',
   plan_approved_by_court: 'restructuring',
   plan_execution: 'restructuring',
   creditors_to_realization: 'realization',
+  realization: 'realization',
   excluded_from_mass: 'realization',
   auction: 'realization',
   completed: 'completed',
@@ -117,10 +121,12 @@ export const STATUS_LABELS: Record<ClientStatus, string> = {
   hearing_postponed: 'Перенос заседания',
   local_settlement: 'Локальное мировое',
   proceedings_terminated: 'Производство прекращено',
+  restructuring: 'Реструктуризация',
   creditors_plans_approved: 'Соб. кред. утверждение планов',
   plan_approved_by_court: 'Утв. плана в суде',
   plan_execution: 'Выполнение плана РД',
   creditors_to_realization: 'Соб. кред. переход в РИ',
+  realization: 'Реализация',
   excluded_from_mass: 'Исключение КМ',
   auction: 'Торги',
   completed: 'Завершено',
@@ -147,6 +153,8 @@ export const STATUS_DESCRIPTIONS: Record<ClientStatus, string> = {
     'Мировое соглашение с отдельным кредитором, чаще с банком: долг гасится по договору, дело продолжается.',
   proceedings_terminated:
     'Суд прекратил производство по делу. Нужна причина. Возобновляется повторной подачей.',
+  restructuring:
+    'Суд ввёл реструктуризацию долгов: процедура идёт, план пока не утверждён.',
   creditors_plans_approved:
     'Собрание кредиторов утвердило план реструктуризации или погашения долгов.',
   plan_approved_by_court:
@@ -155,6 +163,8 @@ export const STATUS_DESCRIPTIONS: Record<ClientStatus, string> = {
     'Клиент исполняет утверждённый план: платежи по графику, отчёты управляющего.',
   creditors_to_realization:
     'Собрание кредиторов решило перейти от реструктуризации к реализации имущества.',
+  realization:
+    'Суд ввёл реализацию имущества: процедура идёт, имущество готовят к торгам.',
   excluded_from_mass:
     'Суд исключил имущество из конкурсной массы (единственное жильё, личные вещи), оно не продаётся.',
   auction:
@@ -176,10 +186,12 @@ export const STATUS_FLAG: Record<ClientStatus, StatusFlag> = {
   hearing_postponed: 'action',
   local_settlement: null,
   proceedings_terminated: 'stop',
+  restructuring: null,
   creditors_plans_approved: null,
   plan_approved_by_court: null,
   plan_execution: null,
   creditors_to_realization: null,
+  realization: null,
   excluded_from_mass: null,
   auction: null,
   completed: 'final',
@@ -202,10 +214,10 @@ export const STATUS_COMMENT_LABELS: Partial<Record<ClientStatus, string>> = {
 // значения, поэтому подписи и цвета для них остаются доступными.
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ``restructuring`` и ``realization`` вернулись как статусы 03.12.2026,
+// поэтому алиас остался только для давно выведенного кода.
 export const LEGACY_STATUS_ALIASES: Record<string, ClientStatus> = {
   documents_decision: 'case_number_assigned',
-  restructuring: 'plan_execution',
-  realization: 'auction',
 };
 
 /**
@@ -306,10 +318,12 @@ const STATUS_ICONS: Record<ClientStatus, Icon> = {
   hearing_postponed: CalendarX2,
   local_settlement: Handshake,
   proceedings_terminated: Ban,
+  restructuring: Timer,
   creditors_plans_approved: ListChecks,
   plan_approved_by_court: BadgeCheck,
   plan_execution: Timer,
   creditors_to_realization: Users,
+  realization: Gavel,
   excluded_from_mass: Home,
   auction: Gavel,
   completed: CheckCircle2,
@@ -450,6 +464,7 @@ export const ALLOWED_TRANSITIONS: Record<ClientStatus, ClientStatus[]> = {
   hearing_postponed: ['waiting_hearing', 'local_settlement'],
   local_settlement: ['waiting_hearing', 'creditors_plans_approved', 'creditors_to_realization'],
   proceedings_terminated: ['sent_to_court'],
+  restructuring: ['creditors_plans_approved', 'plan_approved_by_court', 'proceedings_terminated'],
   creditors_plans_approved: [
     'plan_approved_by_court',
     'creditors_to_realization',
@@ -461,10 +476,11 @@ export const ALLOWED_TRANSITIONS: Record<ClientStatus, ClientStatus[]> = {
     'proceedings_terminated',
   ],
   plan_execution: ['creditors_to_realization', 'completed'],
-  creditors_to_realization: ['excluded_from_mass', 'auction', 'completed'],
+  creditors_to_realization: ['realization', 'excluded_from_mass', 'auction', 'completed'],
+  realization: ['excluded_from_mass', 'auction', 'completed'],
   excluded_from_mass: ['auction', 'completed'],
   auction: ['completed', 'excluded_from_mass', 'creditors_to_realization'],
-  completed: ['auction', 'plan_execution'],
+  completed: ['auction', 'plan_execution', 'realization'],
 };
 
 export function getAllowedTransitions(

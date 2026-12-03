@@ -27,10 +27,12 @@ class TestStatusCategories:
             "hearing_postponed",
             "local_settlement",
             "proceedings_terminated",
+            "restructuring",
             "creditors_plans_approved",
             "plan_approved_by_court",
             "plan_execution",
             "creditors_to_realization",
+            "realization",
             "excluded_from_mass",
             "auction",
         }
