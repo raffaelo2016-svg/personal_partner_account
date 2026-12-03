@@ -47,7 +47,6 @@ import DocumentDeleteButton from '../components/DocumentDeleteButton';
 import ClientVerificationBlock from '../components/ClientVerificationBlock';
 import StatusStageChip from '../components/StatusStageChip';
 import {
-  getAllowedTransitions,
   getStatusBadgeClass,
   getStatusCommentLabel,
   getStatusLabel,
@@ -208,12 +207,13 @@ export default function AdminDebtorDetails() {
   const statusLabel = getStatusLabel(client.status);
   const statusColor = getStatusBadgeClass(client.status, true);
 
-  const allowedStatusValues = getAllowedTransitions(client.status, statusCatalog.transitions);
+  // Показываем все статусы по этапам: последовательность не обязательна,
+  // админ выбирает тот, в котором дело находится на самом деле.
   const statusGroups = statusCatalog.stages
     .map((stage) => ({
       label: stage.label,
       options: statusCatalog.statuses
-        .filter((status) => status.stage === stage.value && allowedStatusValues.includes(status.value))
+        .filter((status) => status.stage === stage.value && status.value !== client.status)
         .map((status) => ({ value: status.value, label: status.label })),
     }))
     .filter((group) => group.options.length > 0);
@@ -675,7 +675,7 @@ export default function AdminDebtorDetails() {
                 />
                 {statusGroups.length === 0 && (
                   <p className="text-xs text-gray-500">
-                    Из текущего статуса нет доступных переходов.
+                    Список статусов не загрузился.
                   </p>
                 )}
                 {selectedStatusEntry && (

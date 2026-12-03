@@ -59,18 +59,16 @@ async def change_status(
         )
         raise BadRequest(f"Invalid status: {new_status_str}")
 
-    allowed = STATUS_TRANSITIONS.get(current, [])
-    if target not in allowed:
-        logger.warning(
-            "status_change_rejected",
+    # Последовательность статусов больше не обязательна (решение 03.12.2026):
+    # в деле бывают параллельные процессы и откаты, админ ставит тот статус,
+    # который соответствует реальности. Таблица STATUS_TRANSITIONS остаётся
+    # справочной — её отдаёт /admin/client-statuses и показывает настройки.
+    if target not in STATUS_TRANSITIONS.get(current, []):
+        logger.info(
+            "status_change_outside_sequence",
             client_id=str(client.id),
-            reason="transition_not_allowed",
             from_status=current.value,
             to_status=target.value,
-        )
-        raise BadRequest(
-            f"Transition from '{current.value}' to '{target.value}' is not allowed. "
-            f"Allowed: {[s.value for s in allowed]}"
         )
 
     # Для части статусов комментарий обязателен: причина прекращения или

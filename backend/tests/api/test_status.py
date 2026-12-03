@@ -72,14 +72,16 @@ class TestStatusMachine:
         assert resp.status_code == 200
         assert resp.json()["status"] == "documents_formation"
 
-    async def test_invalid_transition(self, client: AsyncClient, setup_db):
+    async def test_sequence_is_not_enforced(self, client: AsyncClient, setup_db):
+        """Последовательность не обязательна: можно сразу поставить любой статус."""
         token, client_id = await _setup_partner_with_client(client, setup_db)
         resp = await client.post(
             f"/api/v1/clients/{client_id}/status",
-            json={"status": "auction"},
+            json={"status": "auction", "comment": "торги начались раньше"},
             headers=auth(token),
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "auction"
 
     async def test_chain_transitions(self, client: AsyncClient, setup_db):
         token, client_id = await _setup_partner_with_client(client, setup_db)

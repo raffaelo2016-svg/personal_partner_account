@@ -323,13 +323,17 @@ class TestStatusTransitions:
         assert resp.json()["status"] == to_status
 
     @pytest.mark.parametrize("from_status,to_status", INVALID_TRANSITIONS)
-    async def test_invalid_transition(self, client: AsyncClient, partner_token, from_status, to_status):
+    async def test_sequence_is_not_enforced(self, client: AsyncClient, partner_token, from_status, to_status):
+        """Раньше эти пары считались недопустимыми — теперь любой статус ставится вручную."""
         cid = await _create_and_get_id(client, partner_token)
         await _set_status(client, partner_token, cid, from_status)
         resp = await client.post(
-            f"/api/v1/clients/{cid}/status", json={"status": to_status}, headers=auth(partner_token)
+            f"/api/v1/clients/{cid}/status",
+            json={"status": to_status, "comment": "ручная правка"},
+            headers=auth(partner_token),
         )
-        assert resp.status_code == 400, f"{from_status} → {to_status} should be forbidden"
+        assert resp.status_code == 200, f"{from_status} → {to_status} should be allowed"
+        assert resp.json()["status"] == to_status
 
     async def test_invalid_status_value(self, client: AsyncClient, partner_token):
         cid = await _create_and_get_id(client, partner_token)

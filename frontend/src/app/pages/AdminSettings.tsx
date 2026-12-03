@@ -291,7 +291,6 @@ export default function AdminSettings() {
               </div>
               <div className="space-y-3">
                 {stage.statuses.map((status) => {
-                  const targets = statusCatalog.transitions[status.value] ?? [];
                   return (
                     <div key={status.value} className="border-t border-gray-200/70 pt-3 first:border-t-0 first:pt-0">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -306,11 +305,6 @@ export default function AdminSettings() {
                       </div>
                       <p className="mt-1.5 text-xs leading-relaxed text-gray-500">
                         {status.description}
-                      </p>
-                      <p className="mt-1.5 text-[11px] leading-snug text-gray-400">
-                        {targets.length > 0
-                          ? `Переходы: ${targets.map((target) => getStatusLabel(target)).join(', ')}`
-                          : 'Переходов нет'}
                       </p>
                     </div>
                   );
