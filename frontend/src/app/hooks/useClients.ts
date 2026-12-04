@@ -15,6 +15,7 @@ import {
   fetchAdminClient,
   updateAdminClient,
   retryAdminClientBitrix,
+  updateAdminClientCard,
   updateClient,
 } from '../api/clients';
 
@@ -117,6 +118,18 @@ export function useUpdateAdminClient() {
       queryClient.setQueryData(['adminClient', variables.id], updatedClient);
       queryClient.invalidateQueries({ queryKey: ['adminClients'] });
       queryClient.invalidateQueries({ queryKey: ['adminClient'] });
+    },
+  });
+}
+
+export function useUpdateAdminClientCard() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: ClientUpdatePayload }) => updateAdminClientCard(id, data),
+    onSuccess: (updatedClient, variables) => {
+      // Сразу показываем сохранённые значения, не дожидаясь перезапроса.
+      queryClient.setQueryData(['adminClient', variables.id], updatedClient);
+      queryClient.invalidateQueries({ queryKey: ['adminClients'] });
     },
   });
 }

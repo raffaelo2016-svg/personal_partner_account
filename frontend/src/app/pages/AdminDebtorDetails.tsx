@@ -45,6 +45,7 @@ import DateInput from '../components/ui/DateInput';
 import BitrixSyncStatus from '../components/BitrixSyncStatus';
 import DocumentDeleteButton from '../components/DocumentDeleteButton';
 import ClientVerificationBlock from '../components/ClientVerificationBlock';
+import AdminClientEditModal from '../components/AdminClientEditModal';
 import StatusStageChip from '../components/StatusStageChip';
 import {
   getStatusBadgeClass,
@@ -106,6 +107,8 @@ export default function AdminDebtorDetails() {
   const { data: client, isLoading } = useAdminClient(id!);
   const { data: me } = useMe();
   const canVerify = me?.role === 'super_admin' || !!me?.can_verify_clients;
+  const canEditClientData = me?.role === 'super_admin';
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const updateClient = useUpdateAdminClient();
   const retryClientBitrix = useRetryAdminClientBitrix();
   const queryClient = useQueryClient();
@@ -256,7 +259,7 @@ export default function AdminDebtorDetails() {
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <div className="flex items-start justify-between">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <div className="mb-2 flex flex-wrap items-center gap-3">
               <h1 className="text-3xl font-semibold text-gray-900">
@@ -271,6 +274,16 @@ export default function AdminDebtorDetails() {
             </div>
             <p className="text-gray-600">ID: {client.id}</p>
           </div>
+          {canEditClientData ? (
+            <button
+              type="button"
+              onClick={() => setIsEditModalOpen(true)}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
+            >
+              <Edit2 className="h-4 w-4" />
+              Редактировать данные
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -947,6 +960,10 @@ export default function AdminDebtorDetails() {
           )}
         </div>
       </div>
+
+      {canEditClientData && isEditModalOpen ? (
+        <AdminClientEditModal client={client} onClose={() => setIsEditModalOpen(false)} />
+      ) : null}
     </div>
   );
 }

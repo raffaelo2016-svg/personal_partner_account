@@ -9,7 +9,14 @@ from app.models.enums import ClientStage
 from app.models.notification import Notification
 from app.models.partner import Partner
 from app.models.user import User
-from app.schemas.client import ClientCreate, ClientRead, ClientStats, ClientUpdate, ClientVerificationRead
+from app.schemas.client import (
+    ClientCardUpdate,
+    ClientCreate,
+    ClientRead,
+    ClientStats,
+    ClientUpdate,
+    ClientVerificationRead,
+)
 from app.services.audit import audit_log
 from app.services.status_catalog import statuses_of_stage
 
@@ -419,7 +426,7 @@ async def _apply_status_change(
 async def update_client(
     session: AsyncSession,
     client_id: str,
-    data: ClientUpdate,
+    data: ClientUpdate | ClientCardUpdate,
     *,
     partner_id: str | None = None,
     with_verification: bool = False,

@@ -222,6 +222,11 @@ export async function updateAdminClient(id: string, data: ClientUpdatePayload): 
   return res.data;
 }
 
+export async function updateAdminClientCard(id: string, data: ClientUpdatePayload): Promise<ClientData> {
+  const res = await apiClient.put<ClientData>(`/admin/clients/${id}/card`, data);
+  return res.data;
+}
+
 export async function retryAdminClientBitrix(id: string): Promise<ClientData> {
   const res = await apiClient.post<ClientData>(`/admin/clients/${id}/bitrix/retry`);
   return res.data;

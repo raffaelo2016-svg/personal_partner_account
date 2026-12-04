@@ -16,7 +16,7 @@ from app.integrations.bitrix24.documents import schedule_file_creation
 from app.models.file_upload import FileUpload
 from app.models.notification import Notification
 from app.models.partner import Partner
-from app.schemas.client import ClientRead, ClientUpdate
+from app.schemas.client import ClientCardUpdate, ClientRead, ClientUpdate
 from app.schemas.finance import CourtFeeRead
 from app.schemas.pagination import PaginatedResponse, PaginationParams
 from app.services.audit import audit_log
@@ -290,6 +290,30 @@ async def update_any_client(
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user=Depends(require_role("admin")),  # noqa: B008
 ):
+    result = await update_client(
+        db,
+        client_id,
+        body,
+        with_verification=user_can_verify_clients(current_user),
+        user_id=str(current_user.id),
+    )
+    await db.commit()
+    return result
+
+
+@router.put("/{client_id}/card", response_model=ClientRead)
+async def update_client_card(
+    client_id: str,
+    body: ClientCardUpdate,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user=Depends(require_role("super_admin")),  # noqa: B008
+):
+    """Полная правка данных карточки клиента: только для суперадминистратора.
+
+    Обычные администраторы по-прежнему меняют статус, номер дела и дату
+    процедуры, а данные анкеты — в разделе подготовки документов. Этот
+    маршрут нужен, чтобы суперадмин мог исправить любую карточку напрямую.
+    """
     result = await update_client(
         db,
         client_id,

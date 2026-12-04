@@ -59,6 +59,47 @@ class ClientUpdate(BaseModel):
         return value
 
 
+class ClientCardUpdate(BaseModel):
+    """Данные карточки клиента, которые правит суперадминистратор.
+
+    Отдельная схема от ``ClientUpdate``: в ней нет статуса и комментария,
+    потому что статус меняется только через статус-машину, а анкета
+    подготовки документов сохраняется своим маршрутом.
+    """
+
+    type: ClientType | None = None
+    document_preparation_mode: DocumentPreparationMode | None = None
+    full_name: str | None = Field(None, max_length=255)
+    date_of_birth: date | None = None
+    passport_series: str | None = Field(None, max_length=4)
+    passport_number: str | None = Field(None, max_length=6)
+    passport_issue_date: date | None = None
+    passport_issued_by: str | None = None
+    registration_address: str | None = None
+    inn: str | None = Field(None, max_length=12)
+    snils: str | None = Field(None, max_length=14)
+    phone: str | None = Field(None, max_length=20)
+    email: str | None = Field(None, max_length=255)
+    region: str | None = Field(None, max_length=100)
+    arbitrage_court: str | None = Field(None, max_length=255)
+    case_number: str | None = Field(None, max_length=50)
+
+    @field_validator("type", "document_preparation_mode")
+    @classmethod
+    def _reject_null_enum(cls, value):
+        if value is None:
+            raise ValueError("Значение обязательно")
+        return value
+
+    @field_validator("full_name")
+    @classmethod
+    def _validate_full_name(cls, value: str | None) -> str:
+        normalized = (value or "").strip()
+        if not normalized:
+            raise ValueError("ФИО обязательно")
+        return normalized
+
+
 class ClientVerificationRead(BaseModel):
     checked_at: datetime
     checked_by_name: str | None = None
