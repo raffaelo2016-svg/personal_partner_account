@@ -64,6 +64,12 @@ class Client(Base, TimestampMixin, SoftDeleteMixin):
     arbitrage_court: Mapped[str | None] = mapped_column(String(255), default=None)
     case_number: Mapped[str | None] = mapped_column(String(50), default=None)
     court_procedure_date: Mapped[date | None] = mapped_column(default=None, index=True)
+    # Арбитражный управляющий выбирается администратором из справочника АУ.
+    arbitration_manager_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("arbitration_managers.id", ondelete="SET NULL"),
+        default=None,
+        index=True,
+    )
 
     # Bitrix24 is an operational projection. Sensitive identity data stays here.
     bitrix_sync_status: Mapped[str] = mapped_column(String(20), default="not_scheduled")

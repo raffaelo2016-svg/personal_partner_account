@@ -22,11 +22,18 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAdminClient, useRetryAdminClientBitrix, useUpdateAdminClient } from '@/app/hooks/useClients';
+import {
+  useAdminClient,
+  useRetryAdminClientBitrix,
+  useSetClientArbitrationManager,
+  useUpdateAdminClient,
+} from '@/app/hooks/useClients';
+import { useArbitrationManagers } from '@/app/hooks/useArbitrationManagers';
 import { useMe } from '@/app/hooks/useAuth';
 import { useClientTaskFiles } from '../hooks/useTasks';
 import { DownloadTaskFileButton } from '../components/DownloadTaskFileButton';
 import { formatDate, formatDateShort } from '@/app/utils/formatDate';
+import { getApiErrorMessage } from '@/app/utils/apiError';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import { ALLOWED_FILE_EXTENSIONS, FILE_FORMATS_LABEL, FILE_SIZE_LIMITS_LABEL, formatFileSize, partitionFiles } from '@/app/utils/files';
 import { isFileValidationError } from '@/app/utils/uploadQueue';
@@ -105,11 +112,51 @@ export default function AdminDebtorDetails() {
   const tz = useTimezone();
   const { id } = useParams();
   const { data: client, isLoading } = useAdminClient(id!);
+  const { data: arbitrationManagers } = useArbitrationManagers();
   const { data: me } = useMe();
   const canVerify = me?.role === 'super_admin' || !!me?.can_verify_clients;
   const canEditClientData = me?.role === 'super_admin';
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const updateClient = useUpdateAdminClient();
+
+  const setClientManager = useSetClientArbitrationManager();
+
+  // Справочник АУ: пустое значение — «Не назначен». Если управляющего убрали
+  // в архив, его имя остаётся среди вариантов с пометкой, чтобы карточка
+  // не выглядела пустой из-за скрытой записи.
+  const arbitrationManagerOptions = useMemo(() => {
+    const options = (arbitrationManagers ?? []).map((manager) => ({
+      value: manager.id,
+      label: manager.full_name,
+    }));
+    const assignedId = client?.arbitration_manager_id ?? null;
+    if (assignedId && !options.some((option) => option.value === assignedId)) {
+      options.unshift({
+        value: assignedId,
+        label: `${client?.arbitration_manager_name ?? 'Управляющий'} (в архиве)`,
+      });
+    }
+    return [{ value: '', label: 'Не назначен' }, ...options];
+  }, [arbitrationManagers, client?.arbitration_manager_id, client?.arbitration_manager_name]);
+
+  const selectedArbitrationManager = useMemo(
+    () => (arbitrationManagers ?? []).find((manager) => manager.id === client?.arbitration_manager_id) ?? null,
+    [arbitrationManagers, client?.arbitration_manager_id],
+  );
+
+  const handleArbitrationManagerChange = (value: string) => {
+    const managerId = value || null;
+    if (!id || managerId === (client?.arbitration_manager_id ?? null)) return;
+    setClientManager.mutate(
+      { clientId: id, managerId },
+      {
+        onSuccess: () =>
+          toast.success(managerId ? 'Арбитражный управляющий назначен' : 'Назначение управляющего снято'),
+        onError: (error) => toast.error(getApiErrorMessage(error, 'Не удалось сохранить управляющего')),
+      },
+    );
+  };
+
   const retryClientBitrix = useRetryAdminClientBitrix();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -502,12 +549,12 @@ export default function AdminDebtorDetails() {
           )}
 
           {/* Судебная информация */}
-          {(client.arbitrage_court || client.case_number || client.court_procedure_date) && (
-            <div className="bg-white rounded-xl border border-gray-200 p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <FileText className="w-5 h-5" />
-                Судебная информация
-              </h2>
+          <div className="bg-white rounded-xl border border-gray-200 p-6">
+            <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
+              <FileText className="w-5 h-5" />
+              Судебная информация
+            </h2>
+            {(client.arbitrage_court || client.case_number || client.court_procedure_date) && (
               <div className="grid grid-cols-2 gap-4">
                 {client.arbitrage_court && (
                   <div className="col-span-2">
@@ -530,8 +577,37 @@ export default function AdminDebtorDetails() {
                   </div>
                 )}
               </div>
+            )}
+
+            <div className="mt-4 border-t border-gray-100 pt-4">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <p className="text-sm text-gray-600">Арбитражный управляющий</p>
+                {setClientManager.isPending && (
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                )}
+              </div>
+              <CustomSelect
+                value={client.arbitration_manager_id ?? ''}
+                onChange={handleArbitrationManagerChange}
+                options={arbitrationManagerOptions}
+                placeholder="Не назначен"
+                searchable
+                disabled={setClientManager.isPending}
+              />
+              {selectedArbitrationManager && (
+                <p className="mt-2 text-xs text-gray-500">
+                  {[selectedArbitrationManager.sro, selectedArbitrationManager.phone, selectedArbitrationManager.email]
+                    .filter(Boolean)
+                    .join(' · ') || 'Данные не заполнены'}
+                </p>
+              )}
+              {!selectedArbitrationManager && arbitrationManagerOptions.length <= 1 && (
+                <p className="mt-2 text-xs text-gray-500">
+                  Справочник пуст. Попросите супер-администратора заполнить его в настройках.
+                </p>
+              )}
             </div>
-          )}
+          </div>
 
           {/* Дата признания банкротом */}
           <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl border-2 border-green-200 p-6">

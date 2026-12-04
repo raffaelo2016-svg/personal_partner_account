@@ -11,6 +11,8 @@ export interface ClientFilters {
   category?: string;
   partner_id?: string;
   verification?: 'checked' | 'unchecked';
+  /** id АУ из справочника или «none» — клиенты без назначенного управляющего. */
+  arbitration_manager_id?: string;
   page?: number;
   page_size?: number;
 }
@@ -44,6 +46,8 @@ export interface ClientData {
   arbitrage_court?: string | null;
   case_number?: string | null;
   court_procedure_date?: string | null;
+  arbitration_manager_id?: string | null;
+  arbitration_manager_name?: string | null;
   court_fee_per_client?: number | null;
   bitrix_sync_status: BitrixSyncStatus;
   bitrix_sync_error_code?: string | null;
@@ -192,6 +196,7 @@ export async function exportAdminClients(
       partner_id: filters.partner_id,
       category: filters.category,
       verification: filters.verification,
+      arbitration_manager_id: filters.arbitration_manager_id,
     },
     responseType: 'blob',
   });
@@ -205,6 +210,7 @@ export async function fetchAdminClients(filters: ClientFilters = {}): Promise<Pa
   if (filters.status) params.set('status', filters.status);
   if (filters.partner_id) params.set('partner_id', filters.partner_id);
   if (filters.verification) params.set('verification', filters.verification);
+  if (filters.arbitration_manager_id) params.set('arbitration_manager_id', filters.arbitration_manager_id);
   if (filters.page) params.set('page', String(filters.page));
   if (filters.page_size) params.set('page_size', String(filters.page_size));
 
@@ -219,6 +225,17 @@ export async function fetchAdminClient(id: string): Promise<ClientData> {
 
 export async function updateAdminClient(id: string, data: ClientUpdatePayload): Promise<ClientData> {
   const res = await apiClient.put<ClientData>(`/admin/clients/${id}`, data);
+  return res.data;
+}
+
+/** Выбор АУ в карточке клиента: null снимает назначение. */
+export async function setClientArbitrationManager(
+  id: string,
+  managerId: string | null,
+): Promise<ClientData> {
+  const res = await apiClient.put<ClientData>(`/admin/clients/${id}/arbitration-manager`, {
+    arbitration_manager_id: managerId,
+  });
   return res.data;
 }
 

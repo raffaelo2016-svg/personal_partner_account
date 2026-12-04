@@ -17,6 +17,7 @@ import StatusStageChip from '../components/StatusStageChip';
 import { useState, useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useInfiniteAdminClients } from '../hooks/useClients';
+import { useArbitrationManagers } from '../hooks/useArbitrationManagers';
 import { useMe } from '../hooks/useAuth';
 import {
   useClientVerificationSummary,
@@ -46,6 +47,7 @@ export default function AdminClients() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [filterManager, setFilterManager] = useState<string>('all');
   const [showFilters, setShowFilters] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const verificationParam = (searchParams.get('verification') ?? '') as '' | 'checked' | 'unchecked';
@@ -59,6 +61,7 @@ export default function AdminClients() {
     status: filterStatus !== 'all' ? filterStatus : undefined,
     partner_id: partnerIdParam,
     verification: verificationParam || undefined,
+    arbitration_manager_id: filterManager !== 'all' ? filterManager : undefined,
   };
 
   const summaryFilters = {
@@ -116,6 +119,7 @@ export default function AdminClients() {
         search: searchQuery || undefined,
         status: filterStatus !== 'all' ? filterStatus : undefined,
         partner_id: partnerIdParam,
+        arbitration_manager_id: filterManager !== 'all' ? filterManager : undefined,
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -131,6 +135,13 @@ export default function AdminClients() {
   const clients = useMemo(() => pages?.pages.flatMap((p) => p.items) ?? [], [pages]);
   const total = pages?.pages[0]?.total ?? 0;
 
+  const { data: arbitrationManagers } = useArbitrationManagers();
+  const managerFilterOptions = [
+    { value: 'all', label: 'Все управляющие' },
+    { value: 'none', label: 'Не назначен' },
+    ...(arbitrationManagers ?? []).map((manager) => ({ value: manager.id, label: manager.full_name })),
+  ];
+
   const statusFilterGroups: SelectOptionGroup[] = [
     { label: 'Все', options: [{ value: 'all', label: 'Все статусы' }] },
     ...STAGE_ORDER.map((stage) => ({
@@ -144,7 +155,7 @@ export default function AdminClients() {
   const fmtDate = (dateStr: string) => formatDateShort(dateStr, tz);
 
   const activeFiltersCount =
-    [filterStatus].filter((f) => f !== 'all').length +
+    [filterStatus, filterManager].filter((f) => f !== 'all').length +
     (partnerIdParam ? 1 : 0) +
     (verificationParam ? 1 : 0);
   const partnerNameFromClients = partnerIdParam ? clients.find(c => c.partner_id === partnerIdParam)?.partner_name : undefined;
@@ -232,6 +243,17 @@ export default function AdminClients() {
                   groups={statusFilterGroups}
                 />
               </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">
+                  Арбитражный управляющий
+                </label>
+                <CustomSelect
+                  value={filterManager}
+                  onChange={setFilterManager}
+                  options={managerFilterOptions}
+                  searchable
+                />
+              </div>
             </div>
             
             {activeFiltersCount > 0 && (
@@ -244,6 +266,7 @@ export default function AdminClients() {
                   className="flex items-center gap-1 px-3 py-1.5 text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
                   onClick={() => {
                     setFilterStatus('all');
+                    setFilterManager('all');
                     setSearchQuery('');
                     setVerification('');
                   }}
@@ -316,7 +339,7 @@ export default function AdminClients() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className={`w-full ${canVerify ? 'min-w-[1180px]' : 'min-w-[1120px]'}`}>
+            <table className={`w-full ${canVerify ? 'min-w-[1340px]' : 'min-w-[1280px]'}`}>
               <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
                   <th className="px-2 py-2.5 text-left text-xs font-medium text-gray-600 uppercase">ФИО</th>
@@ -327,6 +350,7 @@ export default function AdminClients() {
                   )}
                   <th className="px-2 py-2.5 text-left text-xs font-medium text-gray-600 uppercase">Регион</th>
                   <th className="px-2 py-2.5 text-left text-xs font-medium text-gray-600 uppercase">Номер дела</th>
+                  <th className="px-2 py-2.5 text-left text-xs font-medium text-gray-600 uppercase">АУ</th>
                   <th className="px-2 py-2.5 text-left text-xs font-medium text-gray-600 uppercase">Стоимость</th>
                   <th className="px-2 py-2.5 text-left text-xs font-medium text-gray-600 uppercase">Дата создания</th>
                 </tr>
@@ -334,7 +358,7 @@ export default function AdminClients() {
               <tbody className="divide-y divide-gray-200">
                 {clients.length === 0 ? (
                   <tr>
-                    <td colSpan={canVerify ? 8 : 7} className="px-4 py-12 text-center text-gray-500">
+                    <td colSpan={canVerify ? 9 : 8} className="px-4 py-12 text-center text-gray-500">
                       <div className="flex flex-col items-center gap-2">
                         <Search className="w-12 h-12 text-gray-300" />
                         <p className="text-sm">Ничего не найдено</p>
@@ -419,6 +443,18 @@ export default function AdminClients() {
                         <p className="text-sm font-mono text-gray-700">
                           <CaseArbitrLink caseNumber={client.case_number} />
                         </p>
+                      </td>
+                      <td className="px-2 py-3">
+                        {client.arbitration_manager_name ? (
+                          <p
+                            className="max-w-[180px] truncate text-sm text-gray-700"
+                            title={client.arbitration_manager_name}
+                          >
+                            {client.arbitration_manager_name}
+                          </p>
+                        ) : (
+                          <p className="text-sm text-gray-400">Не назначен</p>
+                        )}
                       </td>
                       <td className="px-2 py-3">
                         <p className="text-sm font-semibold text-gray-900">

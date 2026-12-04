@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Settings as SettingsIcon, Bell, Lock, Loader2, Check, X, User, Smile, ListChecks } from 'lucide-react';
+import { Settings as SettingsIcon, Bell, Lock, Loader2, Check, X, User, Smile, ListChecks, Scale } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   fetchSystemSettings,
@@ -314,6 +314,29 @@ export default function AdminSettings() {
           ))}
         </div>
       </div>
+
+      {/* Арбитражные управляющие */}
+      {me?.role === 'super_admin' && (
+        <div className="bg-white rounded-xl shadow-sm p-6">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center">
+              <Scale className="w-5 h-5 text-indigo-600" />
+            </div>
+            <div>
+              <h2 className="text-xl font-semibold text-gray-900">Арбитражные управляющие</h2>
+              <p className="text-sm text-gray-600">
+                Справочник АУ: администратор выбирает управляющего в карточке клиента
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/admin/arbitration-managers"
+            className="inline-flex items-center gap-2 rounded-lg bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
+          >
+            Открыть справочник
+          </Link>
+        </div>
+      )}
 
       {/* Notifications */}
       <div className="bg-white rounded-xl shadow-sm p-6">

@@ -26,6 +26,7 @@ from app.api.admin_partner_managers import router as admin_partner_managers_rout
 from app.api.admin_partners import router as admin_partners_router
 from app.api.admin_settings import router as admin_settings_router
 from app.api.agent import router as agent_router
+from app.api.arbitration_managers import router as arbitration_managers_router
 from app.api.auth import router as auth_router
 from app.api.bitrix24_integration import router as bitrix24_integration_router
 from app.api.chat import router as chat_router
@@ -369,6 +370,7 @@ app.include_router(profile_router, prefix="/api/v1")
 app.include_router(emoji_router, prefix="/api/v1")
 app.include_router(admin_emoji_router, prefix="/api/v1")
 app.include_router(admin_clients_router, prefix="/api/v1")
+app.include_router(arbitration_managers_router, prefix="/api/v1")
 app.include_router(admin_client_statuses_router, prefix="/api/v1")
 app.include_router(admin_client_verifications_router, prefix="/api/v1")
 app.include_router(admin_analytics_router, prefix="/api/v1")

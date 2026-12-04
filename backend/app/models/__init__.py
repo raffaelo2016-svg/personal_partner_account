@@ -1,4 +1,5 @@
 from app.models.agent import Agent, AgentAccrual, AgentPayoutRequest
+from app.models.arbitration_manager import ArbitrationManager
 from app.models.audit_log import AuditLog
 from app.models.base import Base
 from app.models.bitrix_installation import BitrixInstallation
@@ -31,6 +32,7 @@ from app.models.user import User
 __all__ = [
     "Agent",
     "AgentAccrual",
+    "ArbitrationManager",
     "AgentPayoutRequest",
     "AuditLog",
     "Base",

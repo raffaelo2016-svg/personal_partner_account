@@ -189,6 +189,7 @@ export default function ClientDetails() {
         email: apiClient.email ?? '—',
         region: apiClient.region ?? '—',
         arbitrageCourt: apiClient.arbitrage_court ?? '—',
+        arbitrationManagerName: apiClient.arbitration_manager_name ?? '',
         createdAt: apiClient.created_at,
         updatedAt: apiClient.updated_at,
       }
@@ -210,6 +211,7 @@ export default function ClientDetails() {
         email: '',
         region: '',
         arbitrageCourt: '',
+        arbitrationManagerName: '',
         createdAt: '',
         updatedAt: '',
       };
@@ -448,6 +450,14 @@ export default function ClientDetails() {
                   <div className="col-span-2">
                     <p className="text-sm text-gray-600 mb-1">Арбитражный суд</p>
                     <p className="text-gray-900">{client.arbitrageCourt}</p>
+                  </div>
+                  <div className="col-span-2">
+                    <p className="text-sm text-gray-600 mb-1">Арбитражный управляющий</p>
+                    <p className="text-gray-900">
+                      {client.arbitrationManagerName || (
+                        <span className="text-gray-500">Не назначен</span>
+                      )}
+                    </p>
                   </div>
                 </div>
               </div>

@@ -130,6 +130,7 @@ export const router = createBrowserRouter([
           { path: 'settings', lazy: lazyPage(() => import('./pages/AdminSettings')) },
           { path: 'profile', lazy: lazyPage(() => import('./pages/Profile')) },
           { path: 'agents', lazy: lazyPage(() => import('./pages/AdminAgents')) },
+          { path: 'arbitration-managers', lazy: lazyPage(() => import('./pages/AdminArbitrationManagers')) },
           { path: 'admins', lazy: lazyPage(() => import('./pages/AdminAdmins')) },
           { path: 'admins/:id', lazy: lazyPage(() => import('./pages/AdminAdminCard')) },
         ],

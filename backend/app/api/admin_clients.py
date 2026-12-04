@@ -16,11 +16,18 @@ from app.integrations.bitrix24.documents import schedule_file_creation
 from app.models.file_upload import FileUpload
 from app.models.notification import Notification
 from app.models.partner import Partner
+from app.schemas.arbitration_manager import ClientArbitrationManagerUpdate
 from app.schemas.client import ClientCardUpdate, ClientRead, ClientUpdate
 from app.schemas.finance import CourtFeeRead
 from app.schemas.pagination import PaginatedResponse, PaginationParams
 from app.services.audit import audit_log
-from app.services.client_service import get_client, list_clients, retry_client_bitrix_sync, update_client
+from app.services.client_service import (
+    get_client,
+    list_clients,
+    retry_client_bitrix_sync,
+    set_client_arbitration_manager,
+    update_client,
+)
 from app.services.document_generation_service import DOCUMENT_FILENAMES, DOCX_MIME_TYPE, generate_document
 from app.services.finance_service import list_court_fees
 from app.services.notification_service import create_notification
@@ -65,6 +72,7 @@ def _export_row(index: int, c, *, can_verify: bool) -> list[object]:
         c.region or "",
         c.arbitrage_court or "",
         c.case_number or "",
+        c.arbitration_manager_name or "Не назначен",
         _fmt_date(c.court_procedure_date),
         c.inn or "",
         c.snils or "",
@@ -95,6 +103,7 @@ async def list_all_clients(
     status: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
     verification: str | None = Query(None, pattern="^(checked|unchecked)$"),  # noqa: B008
+    arbitration_manager_id: str | None = Query(None),  # noqa: B008
     pagination: PaginationParams = Depends(),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user=Depends(require_role("admin")),  # noqa: B008
@@ -109,6 +118,7 @@ async def list_all_clients(
         client_type=type,
         status=status,
         verification=verification,
+        arbitration_manager_id=arbitration_manager_id,
         with_verification=can_verify,
         offset=pagination.offset,
         limit=pagination.page_size,
@@ -131,6 +141,7 @@ async def export_all_clients(  # noqa: PLR0913
     partner_id: str | None = Query(None),  # noqa: B008
     category: str | None = Query(None),  # noqa: B008
     verification: str | None = Query(None, pattern="^(checked|unchecked)$"),  # noqa: B008
+    arbitration_manager_id: str | None = Query(None),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user=Depends(require_role("admin")),  # noqa: B008
 ):
@@ -146,6 +157,7 @@ async def export_all_clients(  # noqa: PLR0913
         status=status,
         category=category,
         verification=verification,
+        arbitration_manager_id=arbitration_manager_id,
         with_verification=can_verify,
         offset=0,
         limit=EXPORT_ROW_LIMIT,
@@ -178,6 +190,17 @@ async def export_all_clients(  # noqa: PLR0913
         summary_rows.append(["Фильтр: статус", STATUS_LABELS_RU.get(status, status)])
     if verification:
         summary_rows.append(["Фильтр: проверка", "Проверенные" if verification == "checked" else "Не проверенные"])
+    if arbitration_manager_id:
+        manager_label = "Не назначен"
+        if arbitration_manager_id != "none":
+            manager_label = (
+                next(
+                    (c.arbitration_manager_name for c in items if c.arbitration_manager_id == arbitration_manager_id),
+                    None,
+                )
+                or arbitration_manager_id
+            )
+        summary_rows.append(["Фильтр: арбитражный управляющий", manager_label])
 
     columns = [
         ("№", 6),
@@ -190,6 +213,7 @@ async def export_all_clients(  # noqa: PLR0913
         ("Регион", 26),
         ("Суд", 30),
         ("Номер дела", 20),
+        ("Арбитражный управляющий", 30),
         ("Дата процедуры", 15),
         ("ИНН", 14),
         ("СНИЛС", 16),
@@ -239,6 +263,7 @@ async def export_all_clients(  # noqa: PLR0913
                 "type": type,
                 "category": category,
                 "verification": verification,
+                "arbitration_manager_id": arbitration_manager_id,
             },
         },
     )
@@ -294,6 +319,25 @@ async def update_any_client(
         db,
         client_id,
         body,
+        with_verification=user_can_verify_clients(current_user),
+        user_id=str(current_user.id),
+    )
+    await db.commit()
+    return result
+
+
+@router.put("/{client_id}/arbitration-manager", response_model=ClientRead)
+async def set_client_arbitration_manager_endpoint(
+    client_id: str,
+    body: ClientArbitrationManagerUpdate,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user=Depends(require_role("admin")),  # noqa: B008
+):
+    """Выбор АУ в карточке клиента; ``null`` снимает назначение."""
+    result = await set_client_arbitration_manager(
+        db,
+        client_id,
+        body.arbitration_manager_id,
         with_verification=user_can_verify_clients(current_user),
         user_id=str(current_user.id),
     )

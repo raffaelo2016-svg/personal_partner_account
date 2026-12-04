@@ -129,6 +129,10 @@ class ClientRead(BaseModel):
     arbitrage_court: str | None = None
     case_number: str | None = None
     court_procedure_date: date | None = None
+    # Арбитражный управляющий: id выбранной записи справочника и её ФИО.
+    # Пустое значение интерфейс показывает как «Не назначен».
+    arbitration_manager_id: str | None = None
+    arbitration_manager_name: str | None = None
     court_fee_per_client: int | None = None
     bitrix_sync_status: str = "not_scheduled"
     bitrix_sync_error_code: str | None = None

@@ -16,6 +16,7 @@ import {
   updateAdminClient,
   retryAdminClientBitrix,
   updateAdminClientCard,
+  setClientArbitrationManager,
   updateClient,
 } from '../api/clients';
 
@@ -130,6 +131,19 @@ export function useUpdateAdminClientCard() {
       // Сразу показываем сохранённые значения, не дожидаясь перезапроса.
       queryClient.setQueryData(['adminClient', variables.id], updatedClient);
       queryClient.invalidateQueries({ queryKey: ['adminClients'] });
+    },
+  });
+}
+
+export function useSetClientArbitrationManager() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clientId, managerId }: { clientId: string; managerId: string | null }) =>
+      setClientArbitrationManager(clientId, managerId),
+    onSuccess: (updatedClient, variables) => {
+      queryClient.setQueryData(['adminClient', variables.clientId], updatedClient);
+      queryClient.invalidateQueries({ queryKey: ['adminClients'] });
+      queryClient.invalidateQueries({ queryKey: ['arbitrationManagers'] });
     },
   });
 }

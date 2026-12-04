@@ -1,8 +1,11 @@
+import uuid
+
 import structlog
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFound
+from app.core.exceptions import BadRequest, NotFound
+from app.models.arbitration_manager import ArbitrationManager
 from app.models.client import Client
 from app.models.client_verification import ClientVerification
 from app.models.enums import ClientStage
@@ -29,6 +32,7 @@ def _client_to_read(
     partner_name: str | None = None,
     court_fee_per_client: int | None = None,
     verification: ClientVerificationRead | None = None,
+    arbitration_manager_name: str | None = None,
 ) -> ClientRead:
     return ClientRead(
         id=str(c.id),
@@ -53,6 +57,8 @@ def _client_to_read(
         arbitrage_court=c.arbitrage_court,
         case_number=c.case_number,
         court_procedure_date=c.court_procedure_date,
+        arbitration_manager_id=str(c.arbitration_manager_id) if c.arbitration_manager_id else None,
+        arbitration_manager_name=arbitration_manager_name,
         court_fee_per_client=court_fee_per_client,
         bitrix_sync_status=c.bitrix_sync_status,
         bitrix_sync_error_code=c.bitrix_sync_error_code,
@@ -102,6 +108,7 @@ def _apply_client_filters(
     client_type: str | None = None,
     status: str | None = None,
     category: str | None = None,
+    arbitration_manager_id: str | None = None,
 ):
     if partner_id:
         query = query.where(Client.partner_id == partner_id)
@@ -115,6 +122,16 @@ def _apply_client_filters(
             | Partner.company_name.ilike(pattern)
             | Partner.director_name.ilike(pattern)
         )
+    if arbitration_manager_id:
+        # «none» — фильтр по клиентам без назначенного управляющего.
+        if arbitration_manager_id == "none":
+            query = query.where(Client.arbitration_manager_id.is_(None))
+        else:
+            try:
+                manager_uuid = uuid.UUID(arbitration_manager_id)
+            except ValueError as exc:
+                raise BadRequest("Некорректный арбитражный управляющий в фильтре") from exc
+            query = query.where(Client.arbitration_manager_id == manager_uuid)
     if client_type:
         query = query.where(Client.type == client_type)
     if status:
@@ -143,6 +160,16 @@ async def _build_reads(
         p_rows = (await session.execute(select(Partner).where(Partner.id.in_(partner_ids)))).scalars().all()
         partner_map = {str(p.id): p for p in p_rows}
 
+    manager_map: dict[str, str] = {}
+    manager_ids = {c.arbitration_manager_id for c in rows if c.arbitration_manager_id}
+    if manager_ids:
+        m_rows = (
+            (await session.execute(select(ArbitrationManager).where(ArbitrationManager.id.in_(manager_ids))))
+            .scalars()
+            .all()
+        )
+        manager_map = {str(m.id): m.full_name for m in m_rows}
+
     verification_map: dict[str, ClientVerificationRead] = {}
     if with_verification:
         v_rows = (
@@ -170,6 +197,9 @@ async def _build_reads(
             if str(c.partner_id) in partner_map
             else None,
             verification=verification_map.get(str(c.id)),
+            arbitration_manager_name=manager_map.get(str(c.arbitration_manager_id))
+            if c.arbitration_manager_id
+            else None,
         )
         for c in rows
     ]
@@ -184,6 +214,7 @@ async def list_clients(
     status: str | None = None,
     category: str | None = None,
     verification: str | None = None,
+    arbitration_manager_id: str | None = None,
     with_verification: bool = False,
     offset: int = 0,
     limit: int = 20,
@@ -196,6 +227,7 @@ async def list_clients(
         client_type=client_type,
         status=status,
         category=category,
+        arbitration_manager_id=arbitration_manager_id,
     )
     if verification == "checked":
         base_q = base_q.where(_checked_exists())
@@ -490,6 +522,45 @@ async def update_client(
         client_id=str(client.id),
         fields=list(update_data.keys()),
         court_date_changed=court_date_changed,
+    )
+    reads = await _build_reads(session, [client], with_verification=with_verification)
+    return reads[0]
+
+
+async def set_client_arbitration_manager(
+    session: AsyncSession,
+    client_id: str,
+    manager_id: uuid.UUID | None,
+    *,
+    with_verification: bool = False,
+    user_id: str | None = None,
+) -> ClientRead:
+    """Выбор АУ в карточке клиента. ``None`` снимает назначение.
+
+    Отдельная операция, а не поле в общем обновлении клиента: так партнёр
+    не может назначить управляющего через свой PUT /clients/{id}.
+    """
+    client = await session.get(Client, client_id)
+    if not client or client.deleted_at is not None:
+        raise NotFound("Client not found")
+
+    if manager_id is not None:
+        manager = await session.get(ArbitrationManager, manager_id)
+        if manager is None:
+            raise NotFound("Арбитражный управляющий не найден")
+        if manager.is_archived:
+            raise BadRequest("Арбитражный управляющий в архиве — выберите другого или верните его из архива")
+
+    client.arbitration_manager_id = manager_id
+    await session.flush()
+    await session.refresh(client, ["updated_at"])
+
+    audit_log(
+        action="set_client_arbitration_manager",
+        user_id=user_id,
+        target_id=str(client.id),
+        target_type="client",
+        details={"arbitration_manager_id": str(manager_id) if manager_id else None},
     )
     reads = await _build_reads(session, [client], with_verification=with_verification)
     return reads[0]
