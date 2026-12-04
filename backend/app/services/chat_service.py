@@ -25,7 +25,12 @@ from app.services.avatar_service import build_avatar_url
 from app.services.chat_reactions import reactions_for_messages
 from app.services.chat_reply import author_label, prepare_offsets, prepare_snippet
 from app.services.notification_service import upsert_chat_notification
-from app.services.s3_service import delete_file_async, get_presigned_url, upload_file_async
+from app.services.s3_service import (
+    delete_file_async,
+    download_file_async,
+    get_presigned_url,
+    upload_file_async,
+)
 from app.validation.files import (
     ALLOWED_EXTENSIONS,
     ALLOWED_MIME_TYPES,
@@ -387,6 +392,64 @@ async def upload_chat_file(file: UploadFile) -> tuple[str, str, int, str]:
 
     s3_key = await upload_file_async(data, file.filename, content_type)
     return s3_key, file.filename, len(data), content_type
+
+
+async def _load_attachment_message(session: AsyncSession, message_id: str) -> ChatMessage:
+    """Сообщение с файлом: живое, с вложением и разборчивым id.
+
+    Скачивание идёт через API, а не по ссылке в хранилище, поэтому все
+    проверки собраны здесь: иначе появился бы обходной путь к чужому файлу.
+    """
+    try:
+        parsed_id = uuid.UUID(message_id)
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise NotFound("Файл не найден") from exc
+
+    message = await session.get(ChatMessage, parsed_id)
+    if message is None or message.deleted_at is not None or not message.attachment_s3_key:
+        raise NotFound("Файл не найден")
+    return message
+
+
+def _attachment_filename(message: ChatMessage) -> str:
+    """Имя для сохранения: без путей и служебных символов, с запасным вариантом."""
+    raw = (message.attachment_filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    cleaned = "".join(ch for ch in raw if ch.isprintable()).strip()
+    return cleaned or "document"
+
+
+async def _attachment_bytes(message: ChatMessage) -> tuple[bytes, str, str]:
+    data = await download_file_async(message.attachment_s3_key or "")
+    return data, _attachment_filename(message), message.attachment_mime_type or "application/octet-stream"
+
+
+async def download_partner_attachment(
+    session: AsyncSession,
+    message_id: str,
+    *,
+    partner_id: str,
+) -> tuple[bytes, str, str]:
+    """Файл из чата партнёра: только из комнат этого партнёра."""
+    message = await _load_attachment_message(session, message_id)
+    room = await session.get(ChatRoom, message.room_id)
+    if room is None or str(room.partner_id) != str(partner_id):
+        raise Forbidden("Access denied")
+    return await _attachment_bytes(message)
+
+
+async def download_admin_attachment(
+    session: AsyncSession,
+    message_id: str,
+    *,
+    viewer: User,
+) -> tuple[bytes, str, str]:
+    """Файл из чата глазами сотрудника: служебные комнаты и его партнёры."""
+    message = await _load_attachment_message(session, message_id)
+    room = await session.get(ChatRoom, message.room_id)
+    if room is None or room.type not in STAFF_ROOM_TYPES:
+        raise NotFound("Файл не найден")
+    await ensure_staff_room_access(session, room, viewer)
+    return await _attachment_bytes(message)
 
 
 async def ensure_rooms_for_partner(session: AsyncSession, partner_id: str) -> list[ChatRoom]:

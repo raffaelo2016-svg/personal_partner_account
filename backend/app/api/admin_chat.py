@@ -1,7 +1,8 @@
 import html
 from typing import Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ws_chat import broadcast_message_deleted, broadcast_messages_read, broadcast_new_message
@@ -32,6 +33,7 @@ from app.services.chat_documents import (
 )
 from app.services.chat_service import (
     delete_message,
+    download_admin_attachment,
     get_admin_message_events,
     get_admin_messages,
     list_admin_rooms,
@@ -215,6 +217,32 @@ async def admin_delete_message(
     await db.commit()
 
     await broadcast_message_deleted(room_id, message_id)
+
+
+@router.get("/messages/{message_id}/attachment")
+async def admin_download_message_attachment(
+    message_id: str,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    _current_user: User = Depends(require_role("admin")),  # noqa: B008
+):
+    """Скачать файл из сообщения чата — глазами сотрудника.
+
+    Доступ тот же, что к самой комнате: суперадмин видит всё, обычный админ —
+    только своих партнёров, техподдержка — только суперадмин.
+    """
+    data, filename, mime_type = await download_admin_attachment(
+        db,
+        message_id,
+        viewer=_current_user,
+    )
+    return Response(
+        content=data,
+        media_type=mime_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 # ── Documents received in chat ──────────────────────────────────────

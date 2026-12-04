@@ -21,6 +21,7 @@ import EmojiPicker from '../components/EmojiPicker';
 import { insertAtCursor } from '../utils/emoji';
 import MessageStatus from '../components/ui/MessageStatus';
 import { ChatQuoteBlock, QuoteActionButton, QuoteComposerBar } from '../components/ChatQuote';
+import { DownloadChatAttachmentButton } from '../components/DownloadChatAttachmentButton';
 import { useTextQuote } from '../hooks/useTextQuote';
 import { quoteFromReply, toQuotePayload, type QuotePayload, type QuoteView } from '../utils/quote';
 import { decodeChatText } from '../utils/chatText';
@@ -353,7 +354,7 @@ export default function AdminChat() {
             target="_blank"
             rel="noreferrer"
             translate="no"
-            className={`flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors ${
+            className={`flex items-center gap-3 rounded-lg border py-2 pl-3 pr-14 transition-colors ${
               isOwn
                 ? 'border-slate-500 bg-slate-600 hover:bg-slate-800 text-white'
                 : 'border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-900'
@@ -369,17 +370,30 @@ export default function AdminChat() {
               ) : null}
             </span>
           </a>
-          <button
-            type="button"
-            onClick={() => handleQuoteAttachment(msg, authorLabel)}
-            title="Ответить по документу"
-            aria-label="Ответить по документу"
-            className={`absolute right-1.5 top-1.5 rounded-md p-1 opacity-0 transition-opacity group-hover/attach:opacity-100 focus:opacity-100 ${
-              isOwn ? 'bg-white/20 text-white hover:bg-white/30' : 'bg-gray-200/80 text-gray-600 hover:bg-gray-200'
-            }`}
-          >
-            <Quote className="h-3.5 w-3.5" />
-          </button>
+          {/* Место под «ответить» занято всегда: название файла не прыгает. */}
+          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => handleQuoteAttachment(msg, authorLabel)}
+              title="Ответить по документу"
+              aria-label="Ответить по документу"
+              className={`rounded-md p-1 opacity-0 transition-opacity group-hover/attach:opacity-100 focus:opacity-100 ${
+                isOwn ? 'bg-white/20 text-white hover:bg-white/30' : 'bg-gray-200/80 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              <Quote className="h-4 w-4" />
+            </button>
+            <DownloadChatAttachmentButton
+              messageId={msg.id}
+              filename={msg.attachment_filename}
+              admin
+              className={
+                isOwn
+                  ? 'rounded-md p-1 bg-white/20 text-white hover:bg-white/30'
+                  : 'rounded-md p-1 bg-gray-200/80 text-gray-600 hover:bg-gray-200'
+              }
+            />
+          </div>
         </div>
         {!isOwn && (
           <Link
