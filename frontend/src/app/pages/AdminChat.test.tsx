@@ -181,6 +181,16 @@ describe('AdminChat: deep link ?room=<id>', () => {
   });
 });
 
+describe('AdminChat: счётчики в «Рабочих вопросах»', () => {
+  it('показывает число непрочитанных у каждой комнаты', async () => {
+    renderChat('/admin/chat');
+
+    expect(await screen.findByText('Альфа')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(screen.getByText('1')).toBeInTheDocument();
+  });
+});
+
 describe('AdminChat: доступ к техподдержке', () => {
   it('скрывает вкладку техподдержки у обычного админа', async () => {
     useAuthStore.setState({ user: { id: 'admin-1', email: 'admin@test.com', role: 'admin' } });

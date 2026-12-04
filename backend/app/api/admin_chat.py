@@ -35,6 +35,7 @@ from app.services.chat_service import (
     get_admin_message_events,
     get_admin_messages,
     list_admin_rooms,
+    mark_chat_room_read,
     mark_messages_read,
     send_message,
     upload_chat_file,
@@ -113,8 +114,10 @@ async def admin_room_messages(
         viewer=_current_user,
     )
     count = await mark_messages_read(db, room_id, reader_role="admin", viewer=_current_user)
-    # Открытие комнаты гасит и адресное уведомление этого админа (этап 4).
+    # Открытие комнаты гасит и адресное уведомление этого админа (этап 4),
+    # и личный счётчик непрочитанного на вкладке «Рабочие вопросы».
     await mark_chat_room_notifications_read(db, str(_current_user.id), room_id)
+    await mark_chat_room_read(db, user_id=_current_user.id, room_id=room_id)
     if count:
         await broadcast_messages_read(room_id, exclude_user_id=str(_current_user.id))
     await db.commit()

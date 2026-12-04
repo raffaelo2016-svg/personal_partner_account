@@ -78,6 +78,8 @@ export default function AdminChat() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messageInputRef = useRef<HTMLInputElement>(null);
   const isInitialLoad = useRef(true);
+  /** Комнату уже открыли: сервер снял непрочитанные — обновим счётчик в списке. */
+  const readRoomRef = useRef<string | null>(null);
   /** Ключ навигации, для которого уже применён deep link `?room=`. */
   const deepLinkNavigationRef = useRef<string | null>(null);
   const queryClient = useQueryClient();
@@ -110,6 +112,7 @@ export default function AdminChat() {
   const {
     data: messagesData,
     isLoading: messagesLoading,
+    isFetching: messagesFetching,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -191,6 +194,16 @@ export default function AdminChat() {
   }, [rooms, activeRoomId, requestedRoomId, location.key, clearWsMessages, isTaskChats]);
 
   useEffect(() => { isInitialLoad.current = true; }, [activeRoomId]);
+
+  // Открытие комнаты на сервере гасит счётчик «Рабочих вопросов». Дожидаемся
+  // ответа и перечитываем список, чтобы цифра исчезла сразу, а не после
+  // следующего сообщения.
+  useEffect(() => {
+    if (!activeRoomId || isTaskChats || messagesFetching) return;
+    if (readRoomRef.current === activeRoomId) return;
+    readRoomRef.current = activeRoomId;
+    queryClient.invalidateQueries({ queryKey: ['adminChatRooms'] });
+  }, [activeRoomId, isTaskChats, messagesFetching, queryClient]);
 
   useEffect(() => {
     if (isInitialLoad.current && cachedMessages.length > 0) {

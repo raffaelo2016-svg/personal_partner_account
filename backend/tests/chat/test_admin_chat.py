@@ -117,6 +117,65 @@ class TestAdminRooms:
         assert final_unread.json()["unread_count"] == 0
 
 
+class TestAdminRoomUnreadCounters:
+    """Цифры в «Рабочих вопросах» считаются по сообщениям, а не по уведомлениям."""
+
+    async def _admin_room(self, client: AsyncClient, token: str) -> dict:
+        rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(token))).json()
+        return next(room for room in rooms if room["partner_name"] == "Chat Co")
+
+    async def _rooms(self, client: AsyncClient, token: str) -> list[dict]:
+        return (await client.get("/api/v1/admin/chat/rooms", headers=auth(token))).json()
+
+    async def _send(self, client: AsyncClient, partner_token: str, room_id: str, text: str) -> None:
+        resp = await client.post(
+            f"/api/v1/chat/rooms/{room_id}/messages",
+            json={"text": text},
+            headers=auth(partner_token),
+        )
+        assert resp.status_code == 201, resp.text
+
+    async def test_superadmin_sees_number_of_unread_messages(
+        self,
+        client: AsyncClient,
+        superadmin_token,
+        partner_with_rooms,
+    ):
+        """Суперадмин видит реальное число новых сообщений партнёра."""
+        room = await self._admin_room(client, superadmin_token)
+        for text in ("Первое", "Второе", "Третье"):
+            await self._send(client, partner_with_rooms, room["id"], text)
+
+        rooms = await self._rooms(client, superadmin_token)
+        assert next(r for r in rooms if r["id"] == room["id"])["unread_count"] == 3
+
+    async def test_each_admin_has_own_counter(
+        self,
+        client: AsyncClient,
+        admin_token,
+        superadmin_token,
+        partner_with_rooms,
+    ):
+        """Открытие комнаты одним админом не сбрасывает счётчик другого."""
+        room = await self._admin_room(client, superadmin_token)
+        await self._send(client, partner_with_rooms, room["id"], "Первое")
+        await self._send(client, partner_with_rooms, room["id"], "Второе")
+
+        rooms = await self._rooms(client, superadmin_token)
+        assert next(r for r in rooms if r["id"] == room["id"])["unread_count"] == 2
+
+        await client.get(f"/api/v1/admin/chat/rooms/{room['id']}/messages", headers=auth(superadmin_token))
+
+        rooms = await self._rooms(client, superadmin_token)
+        assert next(r for r in rooms if r["id"] == room["id"])["unread_count"] == 0
+        rooms = await self._rooms(client, admin_token)
+        assert next(r for r in rooms if r["id"] == room["id"])["unread_count"] == 2
+
+        await client.get(f"/api/v1/admin/chat/rooms/{room['id']}/messages", headers=auth(admin_token))
+        rooms = await self._rooms(client, admin_token)
+        assert next(r for r in rooms if r["id"] == room["id"])["unread_count"] == 0
+
+
 class TestAdminMessages:
     """GET/POST /api/v1/admin/chat/rooms/{room_id}/messages"""
 

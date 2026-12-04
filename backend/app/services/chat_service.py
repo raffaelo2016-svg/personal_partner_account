@@ -1,13 +1,16 @@
 import html
 import uuid
+from datetime import UTC, datetime
 
 import structlog
 from fastapi import UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequest, FileTooLarge, Forbidden, NotFound, UnsupportedFileType
-from app.models.chat import ChatMessage, ChatMessageEvent, ChatRoom
+from app.models.chat import ChatMessage, ChatMessageEvent, ChatRoom, ChatRoomReadState
 from app.models.partner import Partner
 from app.models.user import User
 from app.schemas.chat import (
@@ -21,7 +24,7 @@ from app.schemas.chat import (
 from app.services.avatar_service import build_avatar_url
 from app.services.chat_reactions import reactions_for_messages
 from app.services.chat_reply import author_label, prepare_offsets, prepare_snippet
-from app.services.notification_service import unread_chat_counts_by_room, upsert_chat_notification
+from app.services.notification_service import upsert_chat_notification
 from app.services.s3_service import delete_file_async, get_presigned_url, upload_file_async
 from app.validation.files import (
     ALLOWED_EXTENSIONS,
@@ -187,6 +190,89 @@ def _chat_notification_preview(message: ChatMessage) -> str:
     if len(preview) > 160:
         preview = preview[:159].rstrip() + "…"
     return preview
+
+
+async def unread_chat_room_counts(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    room_ids: list[uuid.UUID],
+) -> dict[str, int]:
+    """Непрочитанные сообщения партнёров по комнатам для конкретного сотрудника.
+
+    Считаем по сообщениям, а не по уведомлениям: так счётчик показывает
+    реальное число новых реплик и работает у любого админа, включая
+    суперадмина, которому уведомления не адресуются.
+    """
+    if not room_ids:
+        return {}
+
+    read_state = (
+        select(ChatRoomReadState.room_id, ChatRoomReadState.last_read_at)
+        .where(ChatRoomReadState.user_id == user_id)
+        .subquery()
+    )
+    query = (
+        select(ChatMessage.room_id, func.count().label("cnt"))
+        .outerjoin(read_state, read_state.c.room_id == ChatMessage.room_id)
+        .where(
+            ChatMessage.room_id.in_(room_ids),
+            ChatMessage.sender_type == "user",
+            ChatMessage.deleted_at.is_(None),
+            or_(
+                read_state.c.last_read_at.is_(None),
+                ChatMessage.created_at > read_state.c.last_read_at,
+            ),
+        )
+        .group_by(ChatMessage.room_id)
+    )
+    rows = (await session.execute(query)).all()
+    return {str(room_id): int(count) for room_id, count in rows}
+
+
+async def mark_chat_room_read(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    room_id: uuid.UUID | str,
+) -> None:
+    """Запомнить, что сотрудник открыл комнату: его счётчик обнулится."""
+    room_uuid = uuid.UUID(str(room_id))
+    now = datetime.now(UTC)
+    values = {
+        "id": uuid.uuid4(),
+        "user_id": user_id,
+        "room_id": room_uuid,
+        "last_read_at": now,
+    }
+    dialect_name = session.get_bind().dialect.name
+    if dialect_name == "postgresql":
+        statement = pg_insert(ChatRoomReadState).values(**values)
+        statement = statement.on_conflict_do_update(
+            index_elements=[ChatRoomReadState.user_id, ChatRoomReadState.room_id],
+            set_={"last_read_at": statement.excluded.last_read_at},
+        )
+        await session.execute(statement)
+    elif dialect_name == "sqlite":
+        statement = sqlite_insert(ChatRoomReadState).values(**values)
+        statement = statement.on_conflict_do_update(
+            index_elements=[ChatRoomReadState.user_id, ChatRoomReadState.room_id],
+            set_={"last_read_at": statement.excluded.last_read_at},
+        )
+        await session.execute(statement)
+    else:
+        state = (
+            await session.execute(
+                select(ChatRoomReadState).where(
+                    ChatRoomReadState.room_id == room_uuid,
+                    ChatRoomReadState.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if state is None:
+            session.add(ChatRoomReadState(**values))
+        else:
+            state.last_read_at = now
+        await session.flush()
 
 
 async def _notify_admins_about_partner_message(
@@ -586,10 +672,11 @@ async def list_admin_rooms(
         for r in (await session.execute(last_msgs_q)).all()
     }
 
-    # Непрочитанное по комнатам: для admin-комнат — уведомления зрителя,
-    # для остальных — прежний счётчик по статусу доставки.
+    # Непрочитанное по комнатам: в «Рабочих вопросах» — реальное число
+    # сообщений партнёра после последнего открытия комнаты этим сотрудником.
+    # В техподдержке остаётся прежний счётчик по статусу доставки.
     if room_type == "admin":
-        unreads = await unread_chat_counts_by_room(session, str(viewer.id), room_ids)
+        unreads = await unread_chat_room_counts(session, viewer.id, room_ids)
     else:
         unread_q = (
             select(ChatMessage.room_id, func.count().label("cnt"))

@@ -133,3 +133,20 @@ class ChatMessageEvent(Base, TimestampMixin):
     event_type: Mapped[str] = mapped_column(String(20))
     actor_id: Mapped[str | None] = mapped_column(String(100), default=None)
     event_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class ChatRoomReadState(Base):
+    """Когда сотрудник последний раз открывал служебный чат.
+
+    Нужна для цифровых счётчиков непрочитанного в списке «Рабочие вопросы»:
+    у каждого администратора свой момент прочтения, поэтому счётчик не
+    сбрасывается, когда комнату открыл кто-то другой.
+    """
+
+    __tablename__ = "chat_room_read_states"
+    __table_args__ = (UniqueConstraint("user_id", "room_id", name="uq_chat_room_read_states_user_room"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    room_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chat_rooms.id", ondelete="CASCADE"), index=True)
+    last_read_at: Mapped[datetime] = mapped_column(UTCDateTime)

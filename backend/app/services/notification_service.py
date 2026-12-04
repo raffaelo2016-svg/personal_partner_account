@@ -1,5 +1,3 @@
-import uuid
-
 import structlog
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -164,32 +162,6 @@ async def count_unread_chat_notifications(session: AsyncSession, user_id: str) -
         Notification.is_read.is_(False),
     )
     return (await session.execute(q)).scalar() or 0
-
-
-async def unread_chat_counts_by_room(
-    session: AsyncSession,
-    user_id: str,
-    room_ids: list[uuid.UUID | str],
-) -> dict[str, int]:
-    """Непрочитанные уведомления чата по комнатам — для списка чатов.
-
-    Счётчик свой у каждого зрителя, поэтому без ``user_id`` его не посчитать.
-    """
-    if not room_ids:
-        return {}
-    rows = (
-        await session.execute(
-            select(Notification.chat_room_id, func.count())
-            .where(
-                Notification.user_id == user_id,
-                Notification.type == CHAT_MESSAGE_NOTIFICATION_TYPE,
-                Notification.chat_room_id.in_(room_ids),
-                Notification.is_read.is_(False),
-            )
-            .group_by(Notification.chat_room_id)
-        )
-    ).all()
-    return {str(room_id): int(count) for room_id, count in rows}
 
 
 async def mark_chat_room_notifications_read(session: AsyncSession, user_id: str, room_id: str) -> int:
