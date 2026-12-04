@@ -194,3 +194,27 @@ export async function fetchAdminUnreadCount(): Promise<number> {
 export async function deleteAdminChatMessage(roomId: string, messageId: string): Promise<void> {
   await apiClient.delete(`/admin/chat/rooms/${roomId}/messages/${messageId}`);
 }
+
+/**
+ * Скачивает файл из сообщения чата.
+ *
+ * Обычная ссылка <a href> здесь не работает: адрес API требует заголовок
+ * Authorization, и браузер откроет его без токена и получит 401. Поэтому
+ * забираем файл через apiClient и сохраняем сами, под исходным именем.
+ */
+export async function downloadChatAttachment(
+  messageId: string,
+  filename: string,
+  { admin = false }: { admin?: boolean } = {},
+): Promise<void> {
+  const url = `${admin ? '/admin/chat' : '/chat'}/messages/${messageId}/attachment`;
+  const response = await apiClient.get<Blob>(url, { responseType: 'blob' });
+  const objectUrl = URL.createObjectURL(response.data);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename || 'document';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+}

@@ -1,6 +1,7 @@
 import html
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ws_chat import broadcast_messages_read, broadcast_new_message, broadcast_reactions_updated
@@ -17,6 +18,7 @@ from app.schemas.chat import (
 )
 from app.services.chat_reactions import toggle_reaction
 from app.services.chat_service import (
+    download_partner_attachment,
     get_ai_response,
     get_messages,
     get_total_unread_for_partner,
@@ -189,6 +191,34 @@ async def post_attachment(
 
     await broadcast_new_message(_message_payload(msg), exclude_user_id=str(current_user.id), room_id=room_id)
     return msg
+
+
+@router.get("/messages/{message_id}/attachment")
+async def download_message_attachment(
+    message_id: str,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+):
+    """Скачать файл из сообщения чата.
+
+    Файл отдаём через API, а не ссылкой на хранилище: ссылка на хранилище
+    живёт 15 минут и открывается у любого, кому её передали. Здесь права
+    проверяются на каждый запрос, а имя файла приходит исходным.
+    """
+    partner_id = await _get_partner_id_for_user(db, str(current_user.id))
+    data, filename, mime_type = await download_partner_attachment(
+        db,
+        message_id,
+        partner_id=partner_id,
+    )
+    return Response(
+        content=data,
+        media_type=mime_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post("/messages/{message_id}/reactions", response_model=ChatMessageReactionsRead)

@@ -11,6 +11,7 @@ const chatApi = vi.hoisted(() => ({
   sendAdminChatAttachment: vi.fn(),
   sendAdminChatMessage: vi.fn(),
   deleteAdminChatMessage: vi.fn(),
+  downloadChatAttachment: vi.fn(),
 }));
 
 const chatWs = vi.hoisted(() => ({ clearWsMessages: vi.fn() }));
@@ -133,6 +134,8 @@ beforeEach(() => {
   chatApi.fetchAdminChatMessageEvents.mockResolvedValue([]);
   tasksApi.fetchTaskChats.mockResolvedValue(taskChats);
   tasksApi.fetchTaskMessages.mockResolvedValue(taskMessages);
+  // jsdom не умеет прокрутку: чат зовёт scrollTo, когда показывает сообщения.
+  Element.prototype.scrollTo = vi.fn();
 });
 
 afterEach(() => {
@@ -242,5 +245,38 @@ describe('AdminChat: вкладка «Чаты задач»', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Рабочие вопросы' }));
     expect(await activeRoomHeading()).toHaveTextContent('Альфа');
+  });
+});
+
+describe('AdminChat: файлы в сообщениях', () => {
+  it('даёт скачать вложение через админский адрес', async () => {
+    useAuthStore.setState({ user: { id: 'admin-1', email: 'admin@test.com', role: 'admin' } });
+    chatApi.downloadChatAttachment.mockResolvedValue(undefined);
+    chatApi.fetchAdminChatMessages.mockResolvedValue([
+      {
+        id: 'msg-file',
+        room_id: 'room-a',
+        sender_type: 'user',
+        text: '',
+        delivery_status: 'sent',
+        bitrix_sync_status: 'not_scheduled',
+        created_at: '2026-01-01T10:00:00Z',
+        reactions: [],
+        attachment_url: 'https://storage.example/file',
+        attachment_filename: 'Определение.pdf',
+        attachment_size: 113152,
+        attachment_mime_type: 'application/pdf',
+      },
+    ]);
+    renderChat('/admin/chat');
+
+    const button = await screen.findByRole('button', { name: 'Скачать: Определение.pdf' });
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(chatApi.downloadChatAttachment).toHaveBeenCalledWith('msg-file', 'Определение.pdf', {
+        admin: true,
+      }),
+    );
   });
 });
