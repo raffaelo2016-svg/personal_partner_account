@@ -101,6 +101,7 @@ async def list_all_clients(
     search: str | None = Query(None, max_length=100),  # noqa: B008
     type: str | None = Query(None),  # noqa: B008
     status: str | None = Query(None),  # noqa: B008
+    stage: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
     verification: str | None = Query(None, pattern="^(checked|unchecked)$"),  # noqa: B008
     arbitration_manager_id: str | None = Query(None),  # noqa: B008
@@ -117,6 +118,7 @@ async def list_all_clients(
         search=search,
         client_type=type,
         status=status,
+        stage=stage,
         verification=verification,
         arbitration_manager_id=arbitration_manager_id,
         with_verification=can_verify,
@@ -138,6 +140,7 @@ async def export_all_clients(  # noqa: PLR0913
     search: str | None = Query(None, max_length=100),  # noqa: B008
     type: str | None = Query(None),  # noqa: B008
     status: str | None = Query(None),  # noqa: B008
+    stage: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
     category: str | None = Query(None),  # noqa: B008
     verification: str | None = Query(None, pattern="^(checked|unchecked)$"),  # noqa: B008
@@ -155,6 +158,7 @@ async def export_all_clients(  # noqa: PLR0913
         search=search,
         client_type=type,
         status=status,
+        stage=stage,
         category=category,
         verification=verification,
         arbitration_manager_id=arbitration_manager_id,

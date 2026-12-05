@@ -107,6 +107,7 @@ def _apply_client_filters(
     search: str | None = None,
     client_type: str | None = None,
     status: str | None = None,
+    stage: str | None = None,
     category: str | None = None,
     arbitration_manager_id: str | None = None,
 ):
@@ -136,6 +137,12 @@ def _apply_client_filters(
         query = query.where(Client.type == client_type)
     if status:
         query = query.where(Client.status == status)
+    if stage:
+        # Этап — это набор статусов из справочника; отдельного поля в базе нет.
+        stage_statuses = [item.value for item in statuses_of_stage(stage)]
+        if not stage_statuses:
+            raise BadRequest("Неизвестный этап в фильтре")
+        query = query.where(Client.status.in_(stage_statuses))
     if category == "before_court":
         query = query.where(Client.status.in_(BEFORE_COURT_STATUSES))
     elif category == "in_court":
@@ -212,6 +219,7 @@ async def list_clients(
     search: str | None = None,
     client_type: str | None = None,
     status: str | None = None,
+    stage: str | None = None,
     category: str | None = None,
     verification: str | None = None,
     arbitration_manager_id: str | None = None,
@@ -226,6 +234,7 @@ async def list_clients(
         search=search,
         client_type=client_type,
         status=status,
+        stage=stage,
         category=category,
         arbitration_manager_id=arbitration_manager_id,
     )
@@ -248,6 +257,7 @@ async def get_verification_summary(
     search: str | None = None,
     client_type: str | None = None,
     status: str | None = None,
+    stage: str | None = None,
     category: str | None = None,
 ) -> tuple[int, int, int]:
     base_q = select(Client).where(Client.deleted_at.is_(None))
@@ -257,6 +267,7 @@ async def get_verification_summary(
         search=search,
         client_type=client_type,
         status=status,
+        stage=stage,
         category=category,
     )
     total = (await session.execute(select(func.count()).select_from(base_q.subquery()))).scalar() or 0

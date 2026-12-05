@@ -91,3 +91,55 @@ describe('searchable region selection', () => {
     expect(change).toHaveBeenCalledWith('Белгородская область');
   });
 });
+
+// Этапы в фильтре «Статус»: заголовок группы сам выбирается, но выглядит
+// иначе, чтобы его не путали со статусами с похожими названиями.
+const stageGroups = [
+  {
+    label: 'До суда',
+    selectable: { value: 'stage:before_court', tone: 'blue' as const },
+    options: [
+      { value: 'documents_collection', label: 'Сбор документов' },
+      { value: 'documents_formation', label: 'Формирование документов' },
+    ],
+  },
+  {
+    label: 'В суде',
+    selectable: { value: 'stage:court', tone: 'purple' as const },
+    options: [{ value: 'waiting_hearing', label: 'Назначено заседание' }],
+  },
+];
+
+function StageField() {
+  const [value, setValue] = useState('all');
+  return <CustomSelect value={value} onChange={setValue} groups={stageGroups} placeholder="Статус" />;
+}
+
+describe('selectable stage headers', () => {
+  it('выбирает этап кликом по заголовку и помечает его в поле', () => {
+    render(<StageField />);
+    fireEvent.click(screen.getAllByRole('button')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Этап: До суда' }));
+    const trigger = screen.getAllByRole('button')[0];
+    expect(trigger).toHaveTextContent('До суда');
+    expect(trigger).toHaveTextContent('· этап');
+  });
+
+  it('этап участвует в обходе стрелками вместе со статусами', () => {
+    const change = vi.fn();
+    render(<CustomSelect searchable value="" onChange={change} groups={stageGroups} placeholder="Статус" />);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'до суд' } });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(change).toHaveBeenCalledWith('stage:before_court');
+  });
+
+  it('при поиске по статусу заголовок его этапа остаётся видимым', () => {
+    render(<CustomSelect searchable value="" onChange={vi.fn()} groups={stageGroups} placeholder="Статус" />);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'заседание' } });
+    expect(screen.getByRole('button', { name: 'Этап: В суде' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Этап: До суда' })).not.toBeInTheDocument();
+  });
+});

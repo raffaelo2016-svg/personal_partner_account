@@ -8,6 +8,8 @@ export interface ClientFilters {
   search?: string;
   type?: string;
   status?: string;
+  /** Этап дела: before_court, court, restructuring, realization, completed. */
+  stage?: string;
   category?: string;
   partner_id?: string;
   verification?: 'checked' | 'unchecked';
@@ -193,6 +195,7 @@ export async function exportAdminClients(
       search: filters.search,
       type: filters.type,
       status: filters.status,
+      stage: filters.stage,
       partner_id: filters.partner_id,
       category: filters.category,
       verification: filters.verification,
@@ -208,6 +211,7 @@ export async function fetchAdminClients(filters: ClientFilters = {}): Promise<Pa
   if (filters.search) params.set('search', filters.search);
   if (filters.type) params.set('type', filters.type);
   if (filters.status) params.set('status', filters.status);
+  if (filters.stage) params.set('stage', filters.stage);
   if (filters.partner_id) params.set('partner_id', filters.partner_id);
   if (filters.verification) params.set('verification', filters.verification);
   if (filters.arbitration_manager_id) params.set('arbitration_manager_id', filters.arbitration_manager_id);

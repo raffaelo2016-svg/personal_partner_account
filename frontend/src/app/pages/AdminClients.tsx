@@ -25,7 +25,7 @@ import {
 } from '../hooks/useClientVerifications';
 import { exportAdminClients } from '../api/clients';
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
-import CustomSelect, { type SelectOptionGroup } from '../components/ui/CustomSelect';
+import CustomSelect, { type SelectOptionGroup, type SelectTone } from '../components/ui/CustomSelect';
 import { formatDateShort } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import CaseArbitrLink from '../components/CaseArbitrLink';
@@ -38,7 +38,21 @@ import {
   STATUS_STAGE,
   getStatusBadgeClass,
   getStatusLabel,
+  type ClientStage,
 } from '../data/clientStatuses';
+
+// Этап живёт в том же поле «Статус», что и статусы, поэтому он приходит с
+// префиксом: коды «realization» и «completed» есть и у этапа, и у статуса.
+const STAGE_FILTER_PREFIX = 'stage:';
+
+// Цвета этапов те же, что у чипов в таблице, чтобы фильтр читался знакомо.
+const STAGE_TONE: Record<ClientStage, SelectTone> = {
+  before_court: 'blue',
+  court: 'purple',
+  restructuring: 'teal',
+  realization: 'amber',
+  completed: 'gray',
+};
 
 export default function AdminClients() {
   const tz = useTimezone();
@@ -56,9 +70,16 @@ export default function AdminClients() {
   const canVerify = me?.role === 'super_admin' || !!me?.can_verify_clients;
   const setVerificationMutation = useSetClientVerification();
 
+  // В списке «Статус» можно выбрать либо конкретный статус, либо весь этап.
+  const selectedStage = filterStatus.startsWith(STAGE_FILTER_PREFIX)
+    ? filterStatus.slice(STAGE_FILTER_PREFIX.length)
+    : undefined;
+  const selectedStatus = filterStatus !== 'all' && !selectedStage ? filterStatus : undefined;
+
   const filters = {
     search: searchQuery || undefined,
-    status: filterStatus !== 'all' ? filterStatus : undefined,
+    status: selectedStatus,
+    stage: selectedStage,
     partner_id: partnerIdParam,
     verification: verificationParam || undefined,
     arbitration_manager_id: filterManager !== 'all' ? filterManager : undefined,
@@ -66,7 +87,8 @@ export default function AdminClients() {
 
   const summaryFilters = {
     search: searchQuery || undefined,
-    status: filterStatus !== 'all' ? filterStatus : undefined,
+    status: selectedStatus,
+    stage: selectedStage,
     partner_id: partnerIdParam,
   };
   const { data: verificationSummary } = useClientVerificationSummary(summaryFilters, {
@@ -83,7 +105,7 @@ export default function AdminClients() {
   const verificationLink = useMemo(() => {
     const params = new URLSearchParams();
     if (searchQuery.trim()) params.set('search', searchQuery.trim());
-    if (filterStatus !== 'all') params.set('status', filterStatus);
+    if (selectedStatus) params.set('status', selectedStatus);
     const search = params.toString();
     return `/admin/clients/verification${search ? `?${search}` : ''}`;
   }, [searchQuery, filterStatus]);
@@ -117,7 +139,8 @@ export default function AdminClients() {
     try {
       const blob = await exportAdminClients({
         search: searchQuery || undefined,
-        status: filterStatus !== 'all' ? filterStatus : undefined,
+        status: selectedStatus,
+        stage: selectedStage,
         partner_id: partnerIdParam,
         arbitration_manager_id: filterManager !== 'all' ? filterManager : undefined,
       });
@@ -146,6 +169,12 @@ export default function AdminClients() {
     { label: 'Все', options: [{ value: 'all', label: 'Все статусы' }] },
     ...STAGE_ORDER.map((stage) => ({
       label: STAGE_LABELS[stage],
+      selectable: {
+        value: `${STAGE_FILTER_PREFIX}${stage}`,
+        label: STAGE_LABELS[stage],
+        hint: 'этап',
+        tone: STAGE_TONE[stage],
+      },
       options: STATUS_OPTIONS
         .filter((option) => STATUS_STAGE[option.value] === stage)
         .map((option) => ({ value: option.value, label: option.label })),

@@ -170,3 +170,35 @@ class TestSuperAdminClientCard:
         )
 
         assert response.status_code == 422
+
+
+class TestAdminClientStageFilter:
+    """Фильтр по этапу: этап раскладывается на статусы своего этапа."""
+
+    async def test_filter_by_stage(self, client: AsyncClient, admin_token, partner_token):
+        # Новый клиент создаётся в статусе documents_collection — это этап «До суда».
+        created = await create_client(client, partner_token, full_name="Этап: до суда")
+
+        before = await client.get(
+            "/api/v1/admin/clients",
+            params={"stage": "before_court"},
+            headers=auth(admin_token),
+        )
+        assert before.status_code == 200
+        assert created["id"] in {item["id"] for item in before.json()["items"]}
+
+        completed = await client.get(
+            "/api/v1/admin/clients",
+            params={"stage": "completed"},
+            headers=auth(admin_token),
+        )
+        assert completed.status_code == 200
+        assert created["id"] not in {item["id"] for item in completed.json()["items"]}
+
+    async def test_unknown_stage_is_rejected(self, client: AsyncClient, admin_token):
+        resp = await client.get(
+            "/api/v1/admin/clients",
+            params={"stage": "after_court"},
+            headers=auth(admin_token),
+        )
+        assert resp.status_code == 400

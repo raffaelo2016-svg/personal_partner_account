@@ -8,10 +8,33 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
+export type SelectTone = 'blue' | 'purple' | 'teal' | 'amber' | 'gray';
+
+/** Заголовок группы, который сам можно выбрать: этап дела в фильтре статусов. */
+export interface SelectableGroupHeader {
+  value: string;
+  /** Подпись строки и поля. По умолчанию — label группы. */
+  label?: string;
+  /** Пояснение в поле выбора, чтобы этап не путался со статусом. По умолчанию «этап». */
+  hint?: string;
+  /** Цвет строки и точки. */
+  tone?: SelectTone;
+}
+
 export interface SelectOptionGroup {
   label: string;
   options: SelectOption[];
+  /** Если задано, заголовок группы становится выбираемым пунктом. */
+  selectable?: SelectableGroupHeader;
 }
+
+const HEADER_TONES: Record<SelectTone, { text: string; dot: string; selected: string }> = {
+  blue: { text: 'text-blue-700', dot: 'bg-blue-500', selected: 'bg-blue-50' },
+  purple: { text: 'text-purple-700', dot: 'bg-purple-500', selected: 'bg-purple-50' },
+  teal: { text: 'text-teal-700', dot: 'bg-teal-500', selected: 'bg-teal-50' },
+  amber: { text: 'text-amber-700', dot: 'bg-amber-500', selected: 'bg-amber-50' },
+  gray: { text: 'text-gray-600', dot: 'bg-gray-500', selected: 'bg-gray-50' },
+};
 
 interface CustomSelectProps {
   value: string;
@@ -57,19 +80,42 @@ export default function CustomSelect({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
+  const headerOption = (group: SelectOptionGroup): SelectOption => ({
+    value: group.selectable!.value,
+    label: group.selectable!.label ?? group.label,
+  });
   const allOptions: SelectOption[] =
-    options ?? groups?.flatMap((g) => g.options) ?? [];
+    options ?? [
+      ...(groups?.filter((g) => g.selectable).map(headerOption) ?? []),
+      ...(groups?.flatMap((g) => g.options) ?? []),
+    ];
 
   const selectedOption = allOptions.find((o) => o.value === value);
+  // Выбран этап, а не статус: в поле показываем пометку «· этап».
+  const selectedGroup = groups?.find((g) => g.selectable?.value === value);
+  const selectedGroupLabel = selectedGroup
+    ? `${selectedGroup.selectable!.label ?? selectedGroup.label} · ${selectedGroup.selectable!.hint ?? 'этап'}`
+    : undefined;
   const normalize = (text: string) => text.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
   const search = normalize(query ?? '');
   const matches = (option: SelectOption) => !searchable || normalize(option.label).includes(search);
-  const filteredGroups = groups?.map((group) => ({
-    ...group,
-    options: group.options.filter(matches),
-  })).filter((group) => group.options.length > 0);
+  const headerMatches = (group: SelectOptionGroup) =>
+    !searchable || !search || normalize(group.selectable?.label ?? group.label).includes(search);
+  const filteredGroups = groups
+    ?.map((group) => ({
+      ...group,
+      options: group.options.filter(matches),
+    }))
+    .filter((group) => group.options.length > 0 || (group.selectable ? headerMatches(group) : false));
   const filteredOptions = allOptions.filter(matches);
-  const enabledOptions = filteredOptions.filter((option) => !option.disabled);
+  // Обход стрелками идёт в том же порядке, что и строки в списке: этап, затем его статусы.
+  const navigationOptions: SelectOption[] = filteredGroups
+    ? filteredGroups.flatMap((group) => [
+        ...(group.selectable ? [headerOption(group)] : []),
+        ...group.options,
+      ])
+    : filteredOptions;
+  const enabledOptions = navigationOptions.filter((option) => !option.disabled);
   const highlightedOption = enabledOptions.find((option) => option.value === highlightedValue)
     ?? (query !== null ? enabledOptions[0] : enabledOptions.find((option) => option.value === value));
   const optionId = (val: string) => `${listId}-option-${encodeURIComponent(val)}`;
@@ -168,7 +214,7 @@ export default function CustomSelect({
             autoComplete="off"
             disabled={disabled}
             placeholder={placeholder}
-            value={query ?? selectedOption?.label ?? ''}
+            value={query ?? (selectedGroupLabel ?? selectedOption?.label ?? '')}
             onFocus={(event) => {
               setIsOpen(true);
               event.currentTarget.select();
@@ -234,9 +280,23 @@ export default function CustomSelect({
           ${triggerClassName}
         `}
       >
-        <span className={`truncate ${selectedOption ? 'text-gray-900' : 'text-gray-400'}`}>
-          {selectedOption?.label ?? placeholder}
-        </span>
+        {selectedGroup ? (
+          <span className="flex min-w-0 items-center gap-2">
+            <span
+              className={`h-2 w-2 flex-shrink-0 rounded-full ${HEADER_TONES[selectedGroup.selectable!.tone ?? 'gray'].dot}`}
+            />
+            <span className="truncate font-medium text-gray-900">
+              {selectedGroup.selectable!.label ?? selectedGroup.label}
+            </span>
+            <span className="flex-shrink-0 text-xs text-gray-400">
+              · {selectedGroup.selectable!.hint ?? 'этап'}
+            </span>
+          </span>
+        ) : (
+          <span className={`truncate ${selectedOption ? 'text-gray-900' : 'text-gray-400'}`}>
+            {selectedOption?.label ?? placeholder}
+          </span>
+        )}
         <ChevronDown
           className={`w-4 h-4 text-gray-400 flex-shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
         />
@@ -270,7 +330,7 @@ export default function CustomSelect({
               animationDuration: '150ms',
             }}
           >
-            {filteredOptions.length === 0 && (
+            {(filteredGroups ? filteredGroups.length === 0 : filteredOptions.length === 0) && (
               <div role="status" className="px-3 py-3 text-sm text-gray-500">
                 Ничего не найдено
               </div>
@@ -278,9 +338,19 @@ export default function CustomSelect({
             {filteredGroups
               ? filteredGroups.map((group) => (
                   <div key={group.label}>
-                    <div className="px-3 py-1.5 text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
-                      {group.label}
-                    </div>
+                    {group.selectable ? (
+                      <GroupHeaderItem
+                        label={group.selectable.label ?? group.label}
+                        hint={group.selectable.hint ?? 'этап'}
+                        tone={group.selectable.tone ?? 'gray'}
+                        isSelected={group.selectable.value === value}
+                        onSelect={() => handleSelect(group.selectable!.value)}
+                      />
+                    ) : (
+                      <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                        {group.label}
+                      </div>
+                    )}
                     {group.options.map((opt) => (
                       <OptionItem
                         key={opt.value}
@@ -307,6 +377,44 @@ export default function CustomSelect({
           document.body,
         )}
     </div>
+  );
+}
+
+function GroupHeaderItem({
+  label,
+  hint,
+  tone,
+  isSelected,
+  onSelect,
+}: {
+  label: string;
+  hint: string;
+  tone: SelectTone;
+  isSelected: boolean;
+  onSelect: () => void;
+}) {
+  const styles = HEADER_TONES[tone];
+  return (
+    <button
+      type="button"
+      aria-label={`Этап: ${label}`}
+      aria-pressed={isSelected}
+      onClick={onSelect}
+      className={`
+        w-full flex items-center justify-between gap-2
+        px-3 py-2 text-left
+        transition-colors duration-100
+        ${styles.text}
+        ${isSelected ? styles.selected : 'hover:bg-gray-50'}
+      `}
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        <span className={`h-2 w-2 flex-shrink-0 rounded-full ${styles.dot}`} />
+        <span className="truncate text-[13px] font-semibold">{label}</span>
+        <span className="flex-shrink-0 text-[10px] font-medium uppercase tracking-wide text-gray-400">{hint}</span>
+      </span>
+      {isSelected && <Check className={`w-4 h-4 flex-shrink-0 ${styles.text}`} />}
+    </button>
   );
 }
 

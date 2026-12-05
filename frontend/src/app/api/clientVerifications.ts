@@ -33,11 +33,12 @@ export async function fetchVerificationQueue(
 }
 
 export async function fetchVerificationSummary(
-  filters: { search?: string; status?: string; partner_id?: string } = {},
+  filters: { search?: string; status?: string; stage?: string; partner_id?: string } = {},
 ): Promise<VerificationSummary> {
   const params: Record<string, string> = {};
   if (filters.search) params.search = filters.search;
   if (filters.status) params.status = filters.status;
+  if (filters.stage) params.stage = filters.stage;
   if (filters.partner_id) params.partner_id = filters.partner_id;
   const { data } = await apiClient.get<VerificationSummary>('/admin/client-verifications/summary', {
     params,

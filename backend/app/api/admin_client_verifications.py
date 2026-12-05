@@ -21,6 +21,7 @@ router = APIRouter(prefix="/admin/client-verifications", tags=["admin-client-ver
 async def verification_summary(
     search: str | None = Query(None, max_length=100),  # noqa: B008
     status: str | None = Query(None),  # noqa: B008
+    stage: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
     type: str | None = Query(None),  # noqa: B008
     category: str | None = Query(None),  # noqa: B008
@@ -33,6 +34,7 @@ async def verification_summary(
         search=search,
         client_type=type,
         status=status,
+        stage=stage,
         category=category,
     )
     return VerificationSummary(total=total, checked=checked, unchecked=unchecked)
