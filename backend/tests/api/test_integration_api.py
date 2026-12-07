@@ -13,6 +13,7 @@ from app.core.security import hash_password
 from app.services import integration_api_service as service
 from app.services.client_change_journal import install
 
+
 def _cursor_now(db: Engine) -> str:
     """Курсор «на сейчас»: дельта начнётся с изменений после этой точки."""
     with db.begin() as connection:

@@ -7,7 +7,7 @@ from sqlalchemy import BigInteger, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
-from app.models.types import UTCDateTime, XID8
+from app.models.types import XID8, UTCDateTime
 
 
 class ClientSnapshot(Base):

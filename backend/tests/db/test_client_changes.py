@@ -217,9 +217,8 @@ def test_journal_is_append_only(db: Engine) -> None:
     with db.begin() as connection:
         _seed(connection)
 
-    with pytest.raises(DBAPIError, match="append-only"):
-        with db.begin() as connection:
-            connection.execute(text("UPDATE client_changes SET full_name = 'подмена'"))
+    with pytest.raises(DBAPIError, match="append-only"), db.begin() as connection:
+        connection.execute(text("UPDATE client_changes SET full_name = 'подмена'"))
 
 
 def test_late_transaction_is_not_left_behind_the_cursor(db: Engine) -> None:
