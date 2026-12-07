@@ -36,6 +36,7 @@ from app.api.emoji import router as emoji_router
 from app.api.files import router as files_router
 from app.api.finance import router as finance_router
 from app.api.integration import router as integration_router
+from app.api.integration_api import router as integration_api_router
 from app.api.news import admin_router as admin_news_router
 from app.api.news import router as news_router
 from app.api.notifications import router as notifications_router
@@ -47,6 +48,7 @@ from app.api.webhooks import router as webhooks_router
 from app.api.ws_chat import router as ws_chat_router
 from app.config import settings
 from app.core.exceptions import AppException
+from app.core.integration_errors import PROBLEM_JSON, IntegrationApiError
 from app.core.rate_limit import limiter
 from app.database import engine
 from app.services.bitrix_task_integration import IntegrationError
@@ -157,6 +159,7 @@ async def strip_trailing_slash(request: Request, call_next):
 @app.middleware("http")
 async def request_logging_middleware(request: Request, call_next):
     request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(request_id=request_id)
 
@@ -294,6 +297,34 @@ async def app_exception_handler(request: Request, exc: AppException):
     )
 
 
+@app.exception_handler(IntegrationApiError)
+async def integration_api_error_handler(request: Request, exc: IntegrationApiError) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
+    logger.warning(
+        "integration_api_error",
+        method=request.method,
+        path=request.url.path,
+        status=exc.status,
+        code=exc.code,
+        request_id=request_id,
+    )
+    body = {
+        "type": "about:blank",
+        "title": exc.title,
+        "status": exc.status,
+        "code": exc.code,
+        "request_id": request_id,
+        "detail": exc.detail,
+    }
+    headers = {"X-Request-ID": request_id} | dict(exc.headers)
+    return JSONResponse(
+        content=body,
+        status_code=exc.status,
+        media_type=PROBLEM_JSON,
+        headers=headers,
+    )
+
+
 @app.exception_handler(IntegrationError)
 async def integration_exception_handler(request: Request, exc: IntegrationError) -> JSONResponse:
     logger.warning(
@@ -352,6 +383,7 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_handler)  # type: ignore
 
 # Контракт шлюза фиксирован ТЗ: /api/integration/tasks, без версии в пути.
 app.include_router(integration_router, prefix="/api")
+app.include_router(integration_api_router, prefix="/api")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(bitrix24_integration_router, prefix="/api/v1")
 app.include_router(chat_router, prefix="/api/v1")

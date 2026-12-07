@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, String, text
+from sqlalchemy import JSON, BigInteger, CheckConstraint, ForeignKey, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, SoftDeleteMixin, TimestampMixin
@@ -46,6 +46,9 @@ class Client(Base, TimestampMixin, SoftDeleteMixin):
     document_preparation_mode: Mapped[str] = mapped_column(String(20), default="uritech", server_default="uritech")
     document_generation_data: Mapped[dict] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
     status: Mapped[str] = mapped_column(String(50), default="documents_collection", index=True)
+    # Версия записи для интеграции: её двигает триггер client_changes_capture,
+    # приложение значение не задаёт. По ней «Юритех Дело» сверяет версии.
+    revision: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
 
     full_name: Mapped[str] = mapped_column(String(255))
     date_of_birth: Mapped[date | None] = mapped_column(default=None)

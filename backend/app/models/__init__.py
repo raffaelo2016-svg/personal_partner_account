@@ -12,12 +12,15 @@ from app.models.bitrix_sync import (
 from app.models.chat import ChatMessage, ChatMessageEvent, ChatMessageReaction, ChatRoom, ChatRoomReadState
 from app.models.chat_attachment_assignment import ChatAttachmentAssignment
 from app.models.client import Client
+from app.models.client_change import ClientChange
+from app.models.client_snapshot import ClientSnapshot, ClientSnapshotItem
 from app.models.client_status_log import ClientStatusLog
 from app.models.client_verification import ClientVerification
 from app.models.court_fee import CourtFee
 from app.models.emoji import CustomEmoji
 from app.models.file_deletion_tombstone import FileDeletionTombstone
 from app.models.file_upload import FileUpload
+from app.models.integration_client import IntegrationClient
 from app.models.invite import BootstrapToken, Invite
 from app.models.news import NewsPost, NewsReceipt
 from app.models.notification import Notification
@@ -49,6 +52,9 @@ __all__ = [
     "ChatRoomReadState",
     "ChatAttachmentAssignment",
     "Client",
+    "ClientChange",
+    "ClientSnapshot",
+    "ClientSnapshotItem",
     "ClientStatusLog",
     "ClientVerification",
     "CourtFee",
@@ -57,6 +63,7 @@ __all__ = [
     "FileDeletionTombstone",
     "FileUpload",
     "ImportantNote",
+    "IntegrationClient",
     "Invite",
     "Instruction",
     "LoginHistory",

@@ -11,6 +11,7 @@ celery = Celery(
         "app.tasks.overdue_fees",
         "app.tasks.overdue_tasks",
         "app.tasks.bitrix_task_notifications",
+        "app.tasks.integration_journal",
     ],
 )
 celery.conf.task_acks_late = True
@@ -20,6 +21,10 @@ celery.conf.beat_schedule = {
     "check-overdue-tasks": {
         "task": "app.tasks.overdue_tasks.check_overdue_tasks",
         "schedule": crontab(hour=1, minute=0),
+    },
+    "prune-integration-journal": {
+        "task": "app.tasks.integration_journal.prune_integration_journal",
+        "schedule": crontab(hour=3, minute=10),
     },
     "check-overdue-court-fees": {
         "task": "app.tasks.overdue_fees.check_overdue_court_fees",

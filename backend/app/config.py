@@ -74,6 +74,20 @@ class Settings(BaseSettings):
     # не привяжутся к агенту.
     AGENT_REFERRAL_OVERRIDES: str = "{}"
 
+    # ── API интеграции с «Юритех Дело» (передача клиентов) ──────────
+    INTEGRATION_API_VERSION: str = "1"
+    INTEGRATION_SOURCE_INSTANCE_ID: str = "lkp-prod"
+    INTEGRATION_SCOPE_ID: str = "uriteh-clients-v1"
+    INTEGRATION_DATASET_EPOCH: str = "epoch-1"
+    INTEGRATION_DEFAULT_PAGE_SIZE: int = 500
+    INTEGRATION_MAX_PAGE_SIZE: int = 1000
+    INTEGRATION_MAX_BATCH_IDS: int = 100
+    INTEGRATION_CHANGE_RETENTION_DAYS: int = 90
+    INTEGRATION_PAGE_CURSOR_TTL_HOURS: int = 24
+    INTEGRATION_RATE_LIMIT_PER_MINUTE: int = 300
+    INTEGRATION_TOKEN_TTL_SECONDS: int = 3600
+    INTEGRATION_SNAPSHOT_TTL_DAYS: int = 7
+
     # Bitrix24 OAuth integration. Tokens are stored encrypted in PostgreSQL;
     # the local application's credentials stay only in the server environment.
     BITRIX_CLIENT_ENDPOINT: str = ""
