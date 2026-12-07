@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useInfiniteTasks, useTaskStats, useTaskManagers, useCreateTask, useUpdateTask, useDeleteTask, useRetryTaskBitrix } from '../hooks/useTasks';
-import { usePartners } from '../hooks/usePartners';
+import { fetchAllPartners } from '../api/partners';
 import { fetchAdminClients } from '../api/clients';
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
 import { toast } from 'sonner';
@@ -90,10 +90,14 @@ export default function AdminTasks() {
   }, [viewMode, hasNextPage, isFetchingNextPage, fetchNextPage]);
   const { data: statsData } = useTaskStats({ assigned_to: assignedToFilter, ...managerScope });
   const { data: managers = [] } = useTaskManagers(isSuperAdmin);
-  const { data: partnersData } = usePartners({ page_size: 100 });
+  // Все страницы, а не первые 100: иначе партнёры «за сотней» пропадают из списка.
+  const { data: allPartners } = useQuery({
+    queryKey: ['admin', 'partners', 'all'],
+    queryFn: fetchAllPartners,
+  });
   const selectablePartners = useMemo(
-    () => (partnersData?.items ?? []).filter((p) => isSuperAdmin || p.manager_id === currentUser?.id),
-    [partnersData, isSuperAdmin, currentUser?.id],
+    () => (allPartners ?? []).filter((p) => isSuperAdmin || p.manager_id === currentUser?.id),
+    [allPartners, isSuperAdmin, currentUser?.id],
   );
   const { data: clientsData } = useQuery({
     queryKey: ['adminClients', { page_size: 100 }],
@@ -686,7 +690,8 @@ export default function AdminTasks() {
                     { value: '', label: 'Выберите партнёра' },
                     ...selectablePartners.map((p) => ({ value: p.id, label: `${p.company_name} (${p.director_name})` })),
                   ]}
-                  placeholder="Выберите партнёра"
+                  placeholder="Начните вводить фамилию или название"
+                  searchable
                   size="lg"
                 />
               </div>
