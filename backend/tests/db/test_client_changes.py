@@ -97,9 +97,7 @@ def _events(engine: Engine) -> list[dict]:
 
 def _revision(engine: Engine, client_id: uuid.UUID) -> int:
     with engine.begin() as connection:
-        return connection.execute(
-            text("SELECT revision FROM clients WHERE id = :id"), {"id": client_id}
-        ).scalar_one()
+        return connection.execute(text("SELECT revision FROM clients WHERE id = :id"), {"id": client_id}).scalar_one()
 
 
 def test_new_client_opens_the_journal(db: Engine) -> None:
@@ -165,9 +163,7 @@ def test_soft_delete_creates_remove_event(db: Engine) -> None:
         _, client_id = _seed(connection)
 
     with db.begin() as connection:
-        connection.execute(
-            text("UPDATE clients SET deleted_at = now() WHERE id = :id"), {"id": client_id}
-        )
+        connection.execute(text("UPDATE clients SET deleted_at = now() WHERE id = :id"), {"id": client_id})
 
     events = _events(db)
     assert len(events) == 2
@@ -182,9 +178,7 @@ def test_edits_after_delete_are_ignored(db: Engine) -> None:
         _, client_id = _seed(connection)
 
     with db.begin() as connection:
-        connection.execute(
-            text("UPDATE clients SET deleted_at = now() WHERE id = :id"), {"id": client_id}
-        )
+        connection.execute(text("UPDATE clients SET deleted_at = now() WHERE id = :id"), {"id": client_id})
     with db.begin() as connection:
         connection.execute(
             text("UPDATE clients SET full_name = 'Скрытый Скрыт Скрытович' WHERE id = :id"),
@@ -202,9 +196,7 @@ def test_rollback_leaves_no_event(db: Engine) -> None:
 
     rolled_back = db.connect()
     transaction = rolled_back.begin()
-    rolled_back.execute(
-        text("UPDATE clients SET full_name = 'Откат Откатович'")
-    )
+    rolled_back.execute(text("UPDATE clients SET full_name = 'Откат Откатович'"))
     transaction.rollback()
     rolled_back.close()
 
@@ -254,14 +246,10 @@ def test_prune_removes_events_older_than_retention(db: Engine, monkeypatch) -> N
 
     with db.begin() as connection:
         connection.execute(text("ALTER TABLE client_changes DISABLE TRIGGER trg_client_changes_immutable"))
-        connection.execute(
-            text("UPDATE client_changes SET created_at = now() - interval '91 days'")
-        )
+        connection.execute(text("UPDATE client_changes SET created_at = now() - interval '91 days'"))
         connection.execute(text("ALTER TABLE client_changes ENABLE TRIGGER trg_client_changes_immutable"))
 
-    monkeypatch.setattr(
-        integration_journal, "create_engine", lambda url, **kwargs: create_engine(_test_sync_url())
-    )
+    monkeypatch.setattr(integration_journal, "create_engine", lambda url, **kwargs: create_engine(_test_sync_url()))
     result = integration_journal.prune_integration_journal.run()
 
     assert result["changes"] == 1

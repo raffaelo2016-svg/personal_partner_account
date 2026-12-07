@@ -23,15 +23,10 @@ def prune_integration_journal():
 
     with Session(engine) as session:
         changes = session.execute(
-            text(
-                "DELETE FROM client_changes "
-                "WHERE created_at < now() - make_interval(days => :days)"
-            ),
+            text("DELETE FROM client_changes WHERE created_at < now() - make_interval(days => :days)"),
             {"days": settings.INTEGRATION_CHANGE_RETENTION_DAYS},
         ).rowcount
-        snapshots = session.execute(
-            text("DELETE FROM client_snapshots WHERE expires_at < now()")
-        ).rowcount
+        snapshots = session.execute(text("DELETE FROM client_snapshots WHERE expires_at < now()")).rowcount
         session.commit()
 
     logger.info(

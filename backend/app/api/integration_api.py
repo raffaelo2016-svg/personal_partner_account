@@ -151,15 +151,11 @@ async def _snapshot_page(
         session, snapshot_id=snapshot_id, position=position, limit=page_size
     )
     if has_more:
-        next_cursor = service.encode_page_cursor(
-            snapshot_id=snapshot.id, position=last_position
-        )
+        next_cursor = service.encode_page_cursor(snapshot_id=snapshot.id, position=last_position)
         checkpoint_cursor = None
     else:
         next_cursor = None
-        checkpoint_cursor = service.encode_cursor(
-            txid=snapshot.checkpoint_txid, position=snapshot.checkpoint_position
-        )
+        checkpoint_cursor = service.encode_cursor(txid=snapshot.checkpoint_txid, position=snapshot.checkpoint_position)
     body = _envelope(
         client=client,
         mode="snapshot",
@@ -179,9 +175,7 @@ async def sync(
     cursor: Annotated[str | None, Query()] = None,
     limit: Annotated[int | None, Query()] = None,
 ) -> JSONResponse:
-    page_size = min(
-        limit or settings.INTEGRATION_DEFAULT_PAGE_SIZE, settings.INTEGRATION_MAX_PAGE_SIZE
-    )
+    page_size = min(limit or settings.INTEGRATION_DEFAULT_PAGE_SIZE, settings.INTEGRATION_MAX_PAGE_SIZE)
     if page_size < 1:
         raise IntegrationApiError(
             status=400,
@@ -192,9 +186,7 @@ async def sync(
 
     if cursor is None:
         snapshot = await service.create_snapshot(session, client.client_id)
-        return await _snapshot_page(
-            session, client, snapshot_id=str(snapshot.id), position=0, page_size=page_size
-        )
+        return await _snapshot_page(session, client, snapshot_id=str(snapshot.id), position=0, page_size=page_size)
 
     position = service.decode_cursor(cursor)
 
@@ -207,9 +199,7 @@ async def sync(
             page_size=page_size,
         )
 
-    items, has_more, next_position, as_of = await service.read_delta(
-        session, cursor=position, limit=page_size
-    )
+    items, has_more, next_position, as_of = await service.read_delta(session, cursor=position, limit=page_size)
 
     body = _envelope(
         client=client,
@@ -217,15 +207,9 @@ async def sync(
         as_of=as_of,
         items=items,
         has_more=has_more,
-        next_cursor=(
-            service.encode_cursor(txid=next_position["t"], position=next_position["i"])
-            if has_more
-            else None
-        ),
+        next_cursor=(service.encode_cursor(txid=next_position["t"], position=next_position["i"]) if has_more else None),
         checkpoint_cursor=(
-            None
-            if has_more
-            else service.encode_cursor(txid=next_position["t"], position=next_position["i"])
+            None if has_more else service.encode_cursor(txid=next_position["t"], position=next_position["i"])
         ),
     )
     return JSONResponse(body, headers={"Cache-Control": "private, no-store"})
@@ -255,6 +239,4 @@ async def batch_get(
         )
 
     results = await service.batch_get(session, unique)
-    return JSONResponse(
-        {"items": results}, headers={"Cache-Control": "private, no-store"}
-    )
+    return JSONResponse({"items": results}, headers={"Cache-Control": "private, no-store"})

@@ -17,9 +17,7 @@ from app.services.client_change_journal import install
 def _cursor_now(db: Engine) -> str:
     """Курсор «на сейчас»: дельта начнётся с изменений после этой точки."""
     with db.begin() as connection:
-        xmin = connection.execute(
-            text("SELECT pg_snapshot_xmin(pg_current_snapshot())::text")
-        ).scalar_one()
+        xmin = connection.execute(text("SELECT pg_snapshot_xmin(pg_current_snapshot())::text")).scalar_one()
     return service.encode_cursor(txid=xmin, position=0)
 
 
@@ -151,18 +149,14 @@ async def test_request_without_token_is_rejected(client: AsyncClient, db: Engine
     assert response.json()["code"] == "NOT_AUTHENTICATED"
 
 
-async def test_snapshot_walks_all_clients_and_then_delta(
-    client: AsyncClient, db: Engine
-) -> None:
+async def test_snapshot_walks_all_clients_and_then_delta(client: AsyncClient, db: Engine) -> None:
     first = _add_client(db, full_name="Первый Клиент Тестович")
     second = _add_client(db, full_name="Второй Клиент Тестович")
     third = _add_client(db, full_name="Третий Клиент Тестович")
     token = await _token(client)
     headers = {"Authorization": f"Bearer {token}"}
 
-    page = await client.get(
-        "/api/integration/v1/clients/sync", params={"limit": 2}, headers=headers
-    )
+    page = await client.get("/api/integration/v1/clients/sync", params={"limit": 2}, headers=headers)
     assert page.status_code == 200, page.text
     body = page.json()
     assert body["mode"] == "snapshot"
@@ -172,9 +166,7 @@ async def test_snapshot_walks_all_clients_and_then_delta(
 
     # Между страницами клиента правят: он обязан приехать в дельте.
     with db.begin() as connection:
-        connection.execute(
-            text("UPDATE clients SET inn = '990000000058' WHERE id = :id"), {"id": first}
-        )
+        connection.execute(text("UPDATE clients SET inn = '990000000058' WHERE id = :id"), {"id": first})
 
     rest = await client.get(
         "/api/integration/v1/clients/sync",
@@ -206,9 +198,7 @@ async def test_expired_snapshot_is_reported(client: AsyncClient, db: Engine) -> 
     token = await _token(client)
     headers = {"Authorization": f"Bearer {token}"}
 
-    page = await client.get(
-        "/api/integration/v1/clients/sync", params={"limit": 1}, headers=headers
-    )
+    page = await client.get("/api/integration/v1/clients/sync", params={"limit": 1}, headers=headers)
     next_cursor = page.json()["next_cursor"]
     assert next_cursor
 
@@ -278,9 +268,7 @@ async def test_batch_get_reports_each_status(client: AsyncClient, db: Engine) ->
     found_id = _add_client(db)
     deleted_id = _add_client(db, full_name="Удалённый Клиент Тестович")
     with db.begin() as connection:
-        connection.execute(
-            text("UPDATE clients SET deleted_at = now() WHERE id = :id"), {"id": deleted_id}
-        )
+        connection.execute(text("UPDATE clients SET deleted_at = now() WHERE id = :id"), {"id": deleted_id})
     token = await _token(client)
 
     response = await client.post(
@@ -294,9 +282,7 @@ async def test_batch_get_reports_each_status(client: AsyncClient, db: Engine) ->
     assert statuses == {"found", "deleted", "not_found"}
 
 
-async def test_client_of_blocked_partner_is_not_returned(
-    client: AsyncClient, db: Engine
-) -> None:
+async def test_client_of_blocked_partner_is_not_returned(client: AsyncClient, db: Engine) -> None:
     client_id = _add_client(db, partner_status="blocked")
     token = await _token(client)
 
@@ -341,12 +327,7 @@ async def test_cursor_before_retention_is_expired(client: AsyncClient, db: Engin
     # Уборка по сроку удалила самое старое событие: старый курсор больше
     # не указывает на непрерывное начало журнала.
     with db.begin() as connection:
-        connection.execute(
-            text(
-                "DELETE FROM client_changes WHERE id = "
-                "(SELECT min(id) FROM client_changes)"
-            )
-        )
+        connection.execute(text("DELETE FROM client_changes WHERE id = (SELECT min(id) FROM client_changes)"))
 
     expired = await client.get(
         "/api/integration/v1/clients/sync",

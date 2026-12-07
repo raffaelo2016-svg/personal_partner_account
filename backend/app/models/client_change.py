@@ -59,7 +59,4 @@ class ClientChange(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now())
 
     def __repr__(self) -> str:
-        return (
-            f"<ClientChange {self.client_id} rev={self.revision} "
-            f"{self.operation}>"
-        )
+        return f"<ClientChange {self.client_id} rev={self.revision} {self.operation}>"

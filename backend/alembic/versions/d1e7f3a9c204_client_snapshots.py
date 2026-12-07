@@ -58,9 +58,7 @@ def upgrade() -> None:
         sa.Column("full_name", sa.String(length=255), nullable=True),
         sa.Column("inn", sa.String(length=12), nullable=True),
         sa.Column("case_number", sa.String(length=50), nullable=True),
-        sa.ForeignKeyConstraint(
-            ["snapshot_id"], ["client_snapshots.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["snapshot_id"], ["client_snapshots.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("snapshot_id", "position"),
     )
 

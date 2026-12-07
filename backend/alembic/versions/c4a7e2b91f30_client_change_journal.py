@@ -28,6 +28,7 @@ class XID8(sa.types.UserDefinedType):
     def get_col_spec(self, **kw: object) -> str:
         return "xid8"
 
+
 revision: str = "c4a7e2b91f30"
 down_revision: tuple[str, ...] | None = ("b7d1e4c9a350", "b7c1e2f3a4d5")
 branch_labels: str | Sequence[str] | None = None

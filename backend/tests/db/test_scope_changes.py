@@ -95,9 +95,7 @@ def test_delete_of_out_of_scope_client_is_silent(db: Engine) -> None:
     partner_id, client_id = _seed_inactive_partner(db, status="blocked")
 
     with db.begin() as connection:
-        connection.execute(
-            text("UPDATE clients SET deleted_at = now() WHERE id = :id"), {"id": client_id}
-        )
+        connection.execute(text("UPDATE clients SET deleted_at = now() WHERE id = :id"), {"id": client_id})
 
     assert _events(db) == []
 
@@ -107,9 +105,7 @@ def test_partner_soft_delete_removes_clients_from_scope(db: Engine) -> None:
         partner_id, client_id = _seed(connection)
 
     with db.begin() as connection:
-        connection.execute(
-            text("UPDATE partners SET deleted_at = now() WHERE id = :id"), {"id": partner_id}
-        )
+        connection.execute(text("UPDATE partners SET deleted_at = now() WHERE id = :id"), {"id": partner_id})
 
     events = _events(db)
     assert events[-1]["operation"] == "remove"

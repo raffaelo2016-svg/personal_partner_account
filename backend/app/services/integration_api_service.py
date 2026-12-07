@@ -131,9 +131,7 @@ def decode_token(token: str) -> dict[str, Any]:
     return payload
 
 
-async def authenticate_client(
-    session: AsyncSession, client_id: str, client_secret: str
-) -> IntegrationClient:
+async def authenticate_client(session: AsyncSession, client_id: str, client_secret: str) -> IntegrationClient:
     client = await session.get(IntegrationClient, client_id)
     if client is None or not client.is_active or not verify_password(client_secret, client.secret_hash):
         raise IntegrationApiError(
@@ -390,9 +388,7 @@ async def create_snapshot(session: AsyncSession, created_by: str) -> ClientSnaps
     видно копии, поэтому дельту можно начинать ровно с неё и ничего не потерять.
     """
     now = datetime.now(UTC)
-    xmin = (
-        await session.execute(text("SELECT pg_snapshot_xmin(pg_current_snapshot())::text"))
-    ).scalar_one()
+    xmin = (await session.execute(text("SELECT pg_snapshot_xmin(pg_current_snapshot())::text"))).scalar_one()
 
     snapshot = ClientSnapshot(
         id=uuid.uuid4(),
@@ -406,9 +402,7 @@ async def create_snapshot(session: AsyncSession, created_by: str) -> ClientSnaps
     session.add(snapshot)
     await session.flush()
 
-    result = await session.execute(
-        text(SNAPSHOT_ITEMS_SQL), {"snapshot_id": str(snapshot.id)}
-    )
+    result = await session.execute(text(SNAPSHOT_ITEMS_SQL), {"snapshot_id": str(snapshot.id)})
     snapshot.total_items = result.rowcount or 0
 
     await session.execute(
@@ -449,9 +443,7 @@ async def read_snapshot_page(
                 "inn": row.inn,
                 "case_numbers": [row.case_number] if row.case_number else [],
             },
-            "validation_issues": _validation_issues(
-                row.full_name, row.inn, row.case_number
-            ),
+            "validation_issues": _validation_issues(row.full_name, row.inn, row.case_number),
         }
         for row in page
     ]
@@ -460,12 +452,7 @@ async def read_snapshot_page(
 
 
 async def batch_get(session: AsyncSession, external_ids: list[str]) -> list[dict[str, Any]]:
-    rows = {
-        row.client_id: row
-        for row in (
-            await session.execute(text(BATCH_SQL), {"ids": external_ids})
-        ).all()
-    }
+    rows = {row.client_id: row for row in (await session.execute(text(BATCH_SQL), {"ids": external_ids})).all()}
 
     results: list[dict[str, Any]] = []
     for external_id in external_ids:
@@ -486,9 +473,7 @@ async def batch_get(session: AsyncSession, external_ids: list[str]) -> list[dict
                     "inn": row.inn,
                     "case_numbers": [row.case_number] if row.case_number else [],
                 },
-                "validation_issues": _validation_issues(
-                    row.full_name, row.inn, row.case_number
-                ),
+                "validation_issues": _validation_issues(row.full_name, row.inn, row.case_number),
             }
         )
     return results

@@ -206,11 +206,11 @@ def main() -> None:
                 f"p95 {p95(delta_latencies):.0f} мс"
             )
 
-            empty = client.get(
-                "/clients/sync", params={"limit": PAGE, "cursor": cursor}, headers=headers
-            ).json()
-            print(f"пустая дельта: {len(empty['items'])} записей, "
-                  f"checkpoint {'есть' if empty['checkpoint_cursor'] else 'нет'}")
+            empty = client.get("/clients/sync", params={"limit": PAGE, "cursor": cursor}, headers=headers).json()
+            print(
+                f"пустая дельта: {len(empty['items'])} записей, "
+                f"checkpoint {'есть' if empty['checkpoint_cursor'] else 'нет'}"
+            )
 
             batch_started = time.perf_counter()
             ids = sample_ids
@@ -221,8 +221,7 @@ def main() -> None:
                 f"найдено {sum(1 for row in batch.json()['items'] if row['status'] == 'found')}"
             )
 
-            print(json.dumps({"snapshot_p95_ms": round(p95(latencies)),
-                              "delta_p95_ms": round(p95(delta_latencies))}))
+            print(json.dumps({"snapshot_p95_ms": round(p95(latencies)), "delta_p95_ms": round(p95(delta_latencies))}))
     finally:
         app.terminate()
         app.wait(timeout=20)
