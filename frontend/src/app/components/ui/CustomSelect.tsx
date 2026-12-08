@@ -8,7 +8,7 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
-export type SelectTone = 'blue' | 'purple' | 'teal' | 'amber' | 'gray';
+export type SelectTone = 'blue' | 'purple' | 'teal' | 'amber' | 'red' | 'gray';
 
 /** Заголовок группы, который сам можно выбрать: этап дела в фильтре статусов. */
 export interface SelectableGroupHeader {
@@ -24,6 +24,8 @@ export interface SelectableGroupHeader {
 export interface SelectOptionGroup {
   label: string;
   options: SelectOption[];
+  /** Цвет заголовка группы. По умолчанию серый. */
+  tone?: SelectTone;
   /** Если задано, заголовок группы становится выбираемым пунктом. */
   selectable?: SelectableGroupHeader;
 }
@@ -33,6 +35,7 @@ const HEADER_TONES: Record<SelectTone, { text: string; dot: string; selected: st
   purple: { text: 'text-purple-700', dot: 'bg-purple-500', selected: 'bg-purple-50' },
   teal: { text: 'text-teal-700', dot: 'bg-teal-500', selected: 'bg-teal-50' },
   amber: { text: 'text-amber-700', dot: 'bg-amber-500', selected: 'bg-amber-50' },
+  red: { text: 'text-red-700', dot: 'bg-red-500', selected: 'bg-red-50' },
   gray: { text: 'text-gray-600', dot: 'bg-gray-500', selected: 'bg-gray-50' },
 };
 
@@ -346,6 +349,13 @@ export default function CustomSelect({
                         isSelected={group.selectable.value === value}
                         onSelect={() => handleSelect(group.selectable!.value)}
                       />
+                    ) : group.tone ? (
+                      <div
+                        className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider ${HEADER_TONES[group.tone].text}`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${HEADER_TONES[group.tone].dot}`} />
+                        {group.label}
+                      </div>
                     ) : (
                       <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
                         {group.label}

@@ -51,7 +51,7 @@ const STAGE_TONE: Record<ClientStage, SelectTone> = {
   court: 'purple',
   restructuring: 'teal',
   realization: 'amber',
-  completed: 'gray',
+  completed: 'red',
 };
 
 export default function AdminClients() {

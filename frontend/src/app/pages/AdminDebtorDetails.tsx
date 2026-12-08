@@ -259,9 +259,17 @@ export default function AdminDebtorDetails() {
 
   // Показываем все статусы по этапам: последовательность не обязательна,
   // админ выбирает тот, в котором дело находится на самом деле.
+  const stageTones: Record<string, 'blue' | 'purple' | 'teal' | 'amber' | 'red'> = {
+    before_court: 'blue',
+    court: 'purple',
+    restructuring: 'teal',
+    realization: 'amber',
+    completed: 'red',
+  };
   const statusGroups = statusCatalog.stages
     .map((stage) => ({
       label: stage.label,
+      tone: stageTones[stage.value] ?? 'gray',
       options: statusCatalog.statuses
         .filter((status) => status.stage === stage.value && status.value !== client.status)
         .map((status) => ({ value: status.value, label: status.label })),
