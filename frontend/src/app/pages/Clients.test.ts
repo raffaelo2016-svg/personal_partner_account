@@ -78,7 +78,9 @@ describe('getStatusLabel', () => {
     ['creditors_to_realization', 'Соб. кред. переход в РИ'],
     ['excluded_from_mass', 'Исключение КМ'],
     ['auction', 'Торги'],
-    ['completed', 'Завершено'],
+    ['completed', 'Процедура завершена'],
+    ['other_au_finished', 'Другой АУ · завершено'],
+    ['client_refused', 'Отказ клиента'],
   ])('maps %s → %s', (status, label) => {
     expect(getStatusLabel(status)).toBe(label);
   });
@@ -145,9 +147,9 @@ describe('getStatusDotClass', () => {
 });
 
 describe('STATUS_LABELS completeness', () => {
-  it('has labels for all 19 statuses', () => {
-    expect(Object.keys(STATUS_LABELS)).toHaveLength(19);
-    expect(CLIENT_STATUSES).toHaveLength(19);
+  it('has labels for all 24 statuses', () => {
+    expect(Object.keys(STATUS_LABELS)).toHaveLength(24);
+    expect(CLIENT_STATUSES).toHaveLength(24);
     for (const status of CLIENT_STATUSES) {
       expect(STATUS_LABELS[status]).toBeTruthy();
     }
@@ -213,7 +215,7 @@ describe('legacy progress calculation', () => {
     const idx = LEGACY_PROGRESS_INDEX[currentStatus];
     if (idx === undefined) return 0;
     // «Завершено» — терминальный статус: все восемь этапов пройдены.
-    if (currentStatus === 'completed') return 100;
+    if (getStatusStage(currentStatus) === 'completed') return 100;
     return ((idx + 0.5) / STAGE_COUNT) * 100;
   }
 
@@ -421,10 +423,11 @@ describe('status transitions validity', () => {
     expect(canTransition('completed', 'documents_collection')).toBe(false);
   });
 
-  it('every status has at least one transition', () => {
-    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(19);
+  it('every status has at least one transition, кроме терминальных', () => {
+    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(24);
     for (const status of CLIENT_STATUSES) {
-      expect(ALLOWED_TRANSITIONS[status].length).toBeGreaterThanOrEqual(1);
+      const terminal = ['duplicate', 'wrongly_added'].includes(status);
+      expect(ALLOWED_TRANSITIONS[status].length).toBeGreaterThanOrEqual(terminal ? 0 : 1);
     }
   });
 

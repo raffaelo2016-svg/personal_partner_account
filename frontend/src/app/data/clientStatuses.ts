@@ -580,7 +580,12 @@ export const LEGACY_PROGRESS_INDEX: Record<string, number> = {
   creditors_to_realization: 6,
   excluded_from_mass: 6,
   auction: 6,
+  other_au_waiting: 4,
   completed: 7,
+  other_au_finished: 7,
+  client_refused: 7,
+  duplicate: 7,
+  wrongly_added: 7,
   // Старые коды, которые ещё могут встретиться в записях.
   documents_decision: 3,
   restructuring: 5,
