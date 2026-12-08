@@ -149,6 +149,9 @@ def _apply_client_filters(
         query = query.where(Client.status.in_(IN_COURT_STATUSES))
     elif category == "completed":
         query = query.where(Client.status.in_(COMPLETED_STATUSES))
+    elif category == "active":
+        # «В работе»: всё, что ещё не в завершающем статусе.
+        query = query.where(Client.status.notin_(COMPLETED_STATUSES))
     return query
 
 

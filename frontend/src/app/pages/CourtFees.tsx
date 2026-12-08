@@ -7,7 +7,7 @@ import { useTimezone } from '@/app/contexts/TimezoneContext';
 import PaymentModal from '../components/PaymentModal';
 import CustomSelect from '../components/ui/CustomSelect';
 import type { CourtFeeSummary } from '../api/finance';
-import { getStatusLabel } from '../data/clientStatuses';
+import { getPartnerStatusLabel } from '../data/clientStatuses';
 
 const COURT_FEE_FILTERS = [
   { value: 'all', label: 'Все клиенты' },
@@ -212,7 +212,7 @@ export default function CourtFees() {
     addedDate: f.created_at?.split('T')[0] ?? '',
     dueDate: f.due_date,
     paidDate: f.paid_at?.split('T')[0],
-    stage: getStatusLabel(f.client_status ?? ''),
+    stage: getPartnerStatusLabel(f.client_status ?? ''),
     courtProcedureDate: f.court_procedure_date ?? null,
   }));
 

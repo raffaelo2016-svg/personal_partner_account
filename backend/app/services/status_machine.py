@@ -13,6 +13,7 @@ from app.services.status_catalog import (
     comment_requirement_text,
     is_comment_required,
     normalize_status,
+    stage_of,
 )
 
 logger = structlog.get_logger()
@@ -96,6 +97,11 @@ async def change_status(
     session.add(log_entry)
     await session.flush()
 
+    # Завершающие статусы закрывают открытые задачи клиента, чтобы они не висели
+    # в задачнике после того, как работа по делу остановлена.
+    if stage_of(target) == "completed" and stage_of(current) != "completed":
+        await _close_client_tasks(session, client, user_id=user_id)
+
     # Введение клиента в процедуру даёт агенту начисление (одно дело — одно начисление).
     # Сравниваем через нормализацию: старое значение из env (restructuring)
     # должно указывать на новый статус плана.
@@ -113,6 +119,39 @@ async def change_status(
     )
     logger.info("client_status_changed", client_id=str(client.id), from_status=old_status, to_status=target.value)
     return client
+
+
+async def _close_client_tasks(session: AsyncSession, client: Client, *, user_id: str) -> None:
+    """Закрыть открытые задачи клиента при переводе в завершающий статус."""
+    from app.models.task import Task
+    from app.schemas.task import TaskUpdate
+    from app.services.task_service import update_task
+
+    task_ids = list(
+        (
+            await session.scalars(
+                select(Task.id).where(
+                    Task.client_id == client.id,
+                    Task.status.in_(("pending", "in_progress", "overdue")),
+                )
+            )
+        ).all()
+    )
+    for task_id in task_ids:
+        try:
+            await update_task(
+                session,
+                str(task_id),
+                TaskUpdate(status="completed"),
+                user_id=user_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - задача не должна ломать смену статуса
+            logger.warning(
+                "client_task_autoclose_failed",
+                client_id=str(client.id),
+                task_id=str(task_id),
+                error_type=type(exc).__name__,
+            )
 
 
 async def get_status_history(

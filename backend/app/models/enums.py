@@ -57,7 +57,14 @@ class ClientStatus(StrEnum):
     REALIZATION = "realization"
     EXCLUDED_FROM_MASS = "excluded_from_mass"
     AUCTION = "auction"
+    # Другой управляющий: ждём назначения своего — дело ещё в работе.
+    OTHER_AU_WAITING = "other_au_waiting"
+    # Завершающие статусы этапа «Завершено».
     COMPLETED = "completed"
+    OTHER_AU_FINISHED = "other_au_finished"
+    CLIENT_REFUSED = "client_refused"
+    DUPLICATE = "duplicate"
+    WRONGLY_ADDED = "wrongly_added"
 
 
 class TaskStatus(StrEnum):

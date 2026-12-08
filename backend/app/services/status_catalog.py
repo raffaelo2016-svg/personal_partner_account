@@ -1,4 +1,4 @@
-"""Единый справочник бизнес-статусов клиента: 19 статусов и 5 этапов.
+"""Единый справочник бизнес-статусов клиента: 24 статуса и 5 этапов.
 
 Источник истины — ``docs/STATUSES_17.md`` (решение от 02.12.2026). Порядок,
 подписи, этапы, пометки, обязательные поля и правила переходов живут только
@@ -24,6 +24,7 @@ STATUS_ORDER: list[ClientStatus] = [
     ClientStatus.HEARING_POSTPONED,
     ClientStatus.LOCAL_SETTLEMENT,
     ClientStatus.PROCEEDINGS_TERMINATED,
+    ClientStatus.OTHER_AU_WAITING,
     ClientStatus.RESTRUCTURING,
     ClientStatus.CREDITORS_PLANS_APPROVED,
     ClientStatus.PLAN_APPROVED_BY_COURT,
@@ -33,6 +34,10 @@ STATUS_ORDER: list[ClientStatus] = [
     ClientStatus.EXCLUDED_FROM_MASS,
     ClientStatus.AUCTION,
     ClientStatus.COMPLETED,
+    ClientStatus.OTHER_AU_FINISHED,
+    ClientStatus.CLIENT_REFUSED,
+    ClientStatus.DUPLICATE,
+    ClientStatus.WRONGLY_ADDED,
 ]
 
 STATUS_LABELS: dict[ClientStatus, str] = {
@@ -54,7 +59,12 @@ STATUS_LABELS: dict[ClientStatus, str] = {
     ClientStatus.REALIZATION: "Реализация",
     ClientStatus.EXCLUDED_FROM_MASS: "Исключение КМ",
     ClientStatus.AUCTION: "Торги",
-    ClientStatus.COMPLETED: "Завершено",
+    ClientStatus.OTHER_AU_WAITING: "Другой АУ · ждём нашего",
+    ClientStatus.COMPLETED: "Процедура завершена",
+    ClientStatus.OTHER_AU_FINISHED: "Другой АУ · завершено",
+    ClientStatus.CLIENT_REFUSED: "Отказ клиента",
+    ClientStatus.DUPLICATE: "Дубль",
+    ClientStatus.WRONGLY_ADDED: "Ошибочно внесён",
 }
 
 # Пояснения показываются в справочнике настроек и в подсказке при смене статуса.
@@ -95,7 +105,14 @@ STATUS_DESCRIPTIONS: dict[ClientStatus, str] = {
         "Суд исключил имущество из конкурсной массы (единственное жильё, личные вещи), оно не продаётся."
     ),
     ClientStatus.AUCTION: "Имущество выставлено на электронную площадку, идут торги и расчёты с кредиторами.",
-    ClientStatus.COMPLETED: "Процедура завершена, дело в архиве. Из финала можно переоткрыть.",
+    ClientStatus.OTHER_AU_WAITING: (
+        "Дело ведёт другой управляющий: подали заявление на смену, ждём назначения нашего АУ. Работа не закрыта."
+    ),
+    ClientStatus.COMPLETED: "Суд завершил процедуру, клиент освобождён от обязательств.",
+    ClientStatus.OTHER_AU_FINISHED: "Управляющим остаётся чужой АУ, смены не будет — мы по делу не работаем.",
+    ClientStatus.CLIENT_REFUSED: "Клиент отказался от работы с нами.",
+    ClientStatus.DUPLICATE: "Карточка заведена дважды: клиент уже есть в базе.",
+    ClientStatus.WRONGLY_ADDED: "Карточка заведена по ошибке: завели не того человека.",
 }
 
 STATUS_STAGE: dict[ClientStatus, ClientStage] = {
@@ -117,7 +134,12 @@ STATUS_STAGE: dict[ClientStatus, ClientStage] = {
     ClientStatus.REALIZATION: ClientStage.REALIZATION,
     ClientStatus.EXCLUDED_FROM_MASS: ClientStage.REALIZATION,
     ClientStatus.AUCTION: ClientStage.REALIZATION,
+    ClientStatus.OTHER_AU_WAITING: ClientStage.COURT,
     ClientStatus.COMPLETED: ClientStage.COMPLETED,
+    ClientStatus.OTHER_AU_FINISHED: ClientStage.COMPLETED,
+    ClientStatus.CLIENT_REFUSED: ClientStage.COMPLETED,
+    ClientStatus.DUPLICATE: ClientStage.COMPLETED,
+    ClientStatus.WRONGLY_ADDED: ClientStage.COMPLETED,
 }
 
 # Пометки для интерфейса: «action» — нужны документы или решение, статус
@@ -142,7 +164,12 @@ STATUS_FLAG: dict[ClientStatus, str | None] = {
     ClientStatus.REALIZATION: None,
     ClientStatus.EXCLUDED_FROM_MASS: None,
     ClientStatus.AUCTION: None,
+    ClientStatus.OTHER_AU_WAITING: "action",
     ClientStatus.COMPLETED: "final",
+    ClientStatus.OTHER_AU_FINISHED: "final",
+    ClientStatus.CLIENT_REFUSED: "final",
+    ClientStatus.DUPLICATE: "final",
+    ClientStatus.WRONGLY_ADDED: "final",
 }
 
 STAGE_ORDER: list[ClientStage] = [
@@ -232,10 +259,28 @@ STATUS_TRANSITIONS: dict[ClientStatus, list[ClientStatus]] = {
     ClientStatus.EXCLUDED_FROM_MASS: [ClientStatus.AUCTION, ClientStatus.COMPLETED],
     ClientStatus.AUCTION: [
         ClientStatus.COMPLETED,
+        ClientStatus.OTHER_AU_WAITING,
         ClientStatus.EXCLUDED_FROM_MASS,
         ClientStatus.CREDITORS_TO_REALIZATION,
     ],
-    ClientStatus.COMPLETED: [ClientStatus.AUCTION, ClientStatus.PLAN_EXECUTION, ClientStatus.REALIZATION],
+    ClientStatus.OTHER_AU_WAITING: [
+        ClientStatus.CASE_NUMBER_ASSIGNED,
+        ClientStatus.WAITING_HEARING,
+        ClientStatus.RESTRUCTURING,
+        ClientStatus.REALIZATION,
+        ClientStatus.AUCTION,
+        ClientStatus.OTHER_AU_FINISHED,
+        ClientStatus.CLIENT_REFUSED,
+    ],
+    ClientStatus.COMPLETED: [
+        ClientStatus.AUCTION,
+        ClientStatus.PLAN_EXECUTION,
+        ClientStatus.REALIZATION,
+    ],
+    ClientStatus.OTHER_AU_FINISHED: [ClientStatus.AUCTION, ClientStatus.OTHER_AU_WAITING],
+    ClientStatus.CLIENT_REFUSED: [ClientStatus.AUCTION],
+    ClientStatus.DUPLICATE: [],
+    ClientStatus.WRONGLY_ADDED: [],
 }
 
 # Старые коды, которые ещё приходят из Битрикс24, из env и от старых записей.

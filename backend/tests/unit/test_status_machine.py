@@ -5,7 +5,7 @@ from itertools import pairwise
 import pytest
 
 from app.models.enums import ClientStage, ClientStatus
-from app.services.progress_service import LINEAR_STATUS_ORDER, STAGES, _get_status_index
+from app.services.progress_service import LINEAR_STATUS_ORDER, STAGES, _get_stage_index, _get_status_index
 from app.services.status_catalog import (
     COMMENT_REQUIRED,
     LEGACY_STATUS_ALIASES,
@@ -213,10 +213,16 @@ class TestStageCatalog:
 
     def test_statuses_of_stage_counts(self):
         assert len(statuses_of_stage(ClientStage.BEFORE_COURT)) == 3
-        assert len(statuses_of_stage(ClientStage.COURT)) == 7
+        assert len(statuses_of_stage(ClientStage.COURT)) == 8
         assert len(statuses_of_stage(ClientStage.RESTRUCTURING)) == 4
         assert len(statuses_of_stage(ClientStage.REALIZATION)) == 4
-        assert statuses_of_stage(ClientStage.COMPLETED) == [ClientStatus.COMPLETED]
+        assert statuses_of_stage(ClientStage.COMPLETED) == [
+            ClientStatus.COMPLETED,
+            ClientStatus.OTHER_AU_FINISHED,
+            ClientStatus.CLIENT_REFUSED,
+            ClientStatus.DUPLICATE,
+            ClientStatus.WRONGLY_ADDED,
+        ]
 
     def test_stages_match_linear_order(self):
         """Порядок этапов в прогресс-баре совпадает с LINEAR_STATUS_ORDER."""
@@ -237,21 +243,21 @@ class TestStageCatalog:
 
     def test_completed_is_after_all_progress_stages(self):
         """Для статуса «Завершено» все этапы считаются пройденными."""
-        assert _get_status_index("completed") == len(LINEAR_STATUS_ORDER) - 1
+        assert _get_stage_index("completed") == len(STAGES) - 1
 
 
 class TestStatusCatalog:
-    """Справочник целиком: 19 статусов, подписи, пояснения, пометки, алиасы."""
+    """Справочник целиком: 24 статуса, подписи, пояснения, пометки, алиасы."""
 
     def test_seventeen_statuses(self):
-        assert len(ClientStatus) == 19
-        assert len(STATUS_ORDER) == 19
-        assert len(set(STATUS_ORDER)) == 19
+        assert len(ClientStatus) == 24
+        assert len(STATUS_ORDER) == 24
+        assert len(set(STATUS_ORDER)) == 24
 
     def test_status_order_covers_enum(self):
         assert set(STATUS_ORDER) == set(ClientStatus)
         assert STATUS_ORDER[0] is ClientStatus.DOCUMENTS_COLLECTION
-        assert STATUS_ORDER[-1] is ClientStatus.COMPLETED
+        assert STATUS_ORDER[-1] is ClientStatus.WRONGLY_ADDED
 
     def test_every_status_is_fully_described(self):
         assert set(STATUS_LABELS) == set(ClientStatus)
@@ -366,7 +372,7 @@ class TestClientStatusEnum:
             ClientStatus("documents_decision")
 
     def test_count(self):
-        assert len(ClientStatus) == 19
+        assert len(ClientStatus) == 24
 
     def test_stage_count(self):
         assert len(ClientStage) == 5

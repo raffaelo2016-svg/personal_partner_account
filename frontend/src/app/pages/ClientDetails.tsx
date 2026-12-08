@@ -46,8 +46,8 @@ import UploadPendingList from '../components/UploadPendingList';
 import { formatDateShort, formatDateTime as fmtDateTime } from '@/app/utils/formatDate';
 import {
   LEGACY_PROGRESS_INDEX,
+  getPartnerStatusLabel,
   getStatusBadgeClass,
-  getStatusLabel,
 } from '../data/clientStatuses';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import { formatTaskDeadline } from '@/app/utils/taskDeadline';
@@ -290,7 +290,7 @@ export default function ClientDetails() {
             </h1>
             <div className="flex items-center gap-3">
               <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${getStatusBadgeClass(client.status)}`}>
-                {getStatusLabel(client.status)}
+                {getPartnerStatusLabel(client.status)}
               </span>
               <span className="text-gray-600">
                 {getTypeLabel(client.type)}

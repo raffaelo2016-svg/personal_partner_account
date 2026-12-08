@@ -25,8 +25,8 @@ import {
 } from './clientStatuses';
 
 describe('status catalog structure', () => {
-  it('has 19 statuses and 5 stages', () => {
-    expect(CLIENT_STATUSES).toHaveLength(19);
+  it('has 24 statuses and 5 stages', () => {
+    expect(CLIENT_STATUSES).toHaveLength(24);
     expect(STAGE_ORDER).toHaveLength(5);
   });
 
@@ -43,7 +43,7 @@ describe('status catalog structure', () => {
       court: '#7C3AED',
       restructuring: '#0E9384',
       realization: '#D97706',
-      completed: '#64748B',
+      completed: '#DC2626',
     });
     expect(STAGES.map((stage) => stage.value)).toEqual([...STAGE_ORDER]);
   });
@@ -56,10 +56,10 @@ describe('status catalog structure', () => {
 
   it('splits statuses by stage counts', () => {
     expect(getStatusesByStage('before_court')).toHaveLength(3);
-    expect(getStatusesByStage('court')).toHaveLength(7);
+    expect(getStatusesByStage('court')).toHaveLength(8);
     expect(getStatusesByStage('restructuring')).toHaveLength(4);
     expect(getStatusesByStage('realization')).toHaveLength(4);
-    expect(getStatusesByStage('completed')).toHaveLength(1);
+    expect(getStatusesByStage('completed')).toHaveLength(5);
   });
 
   it('has a non-empty description for every status', () => {
@@ -143,7 +143,7 @@ describe('resolveStatusCatalog', () => {
     expect(entry?.description).toBe('Новое пояснение из API');
     expect(entry?.comment_required).toBe(true);
     // Остальные статусы не потерялись.
-    expect(resolved.statuses).toHaveLength(19);
+    expect(resolved.statuses).toHaveLength(24);
   });
 
   it('uses API transitions when they are valid', () => {
@@ -169,8 +169,8 @@ describe('resolveStatusCatalog', () => {
 
 describe('catalog integrity', () => {
   it('keeps local labels and transitions in sync', () => {
-    expect(Object.keys(STATUS_LABELS)).toHaveLength(19);
-    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(19);
+    expect(Object.keys(STATUS_LABELS)).toHaveLength(24);
+    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(24);
     expect(Object.keys(LEGACY_PROGRESS_INDEX).length).toBeGreaterThanOrEqual(17);
   });
 });

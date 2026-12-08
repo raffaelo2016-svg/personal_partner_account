@@ -1,9 +1,11 @@
 import {
+  AlertTriangle,
   BadgeCheck,
   Ban,
   CalendarClock,
   CalendarX2,
   CheckCircle2,
+  Copy,
   FileCog,
   FileText,
   Gavel,
@@ -15,12 +17,14 @@ import {
   Send,
   Timer,
   Undo2,
+  UserX,
   Users,
+  XCircle,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Каталог статусов дела: 19 статусов, 5 этапов.
+// Каталог статусов дела: 24 статуса, 5 этапов.
 // Источник истины — docs/STATUSES_17.md.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -35,6 +39,7 @@ export const CLIENT_STATUSES = [
   'hearing_postponed',
   'local_settlement',
   'proceedings_terminated',
+  'other_au_waiting',
   'restructuring',
   'creditors_plans_approved',
   'plan_approved_by_court',
@@ -44,6 +49,10 @@ export const CLIENT_STATUSES = [
   'excluded_from_mass',
   'auction',
   'completed',
+  'other_au_finished',
+  'client_refused',
+  'duplicate',
+  'wrongly_added',
 ] as const;
 
 export type ClientStatus = (typeof CLIENT_STATUSES)[number];
@@ -85,7 +94,7 @@ export const STAGE_COLORS: Record<ClientStage, string> = {
   court: '#7C3AED',
   restructuring: '#0E9384',
   realization: '#D97706',
-  completed: '#64748B',
+  completed: '#DC2626',
 };
 
 export const STATUS_STAGE: Record<ClientStatus, ClientStage> = {
@@ -107,7 +116,12 @@ export const STATUS_STAGE: Record<ClientStatus, ClientStage> = {
   realization: 'realization',
   excluded_from_mass: 'realization',
   auction: 'realization',
+  other_au_waiting: 'court',
   completed: 'completed',
+  other_au_finished: 'completed',
+  client_refused: 'completed',
+  duplicate: 'completed',
+  wrongly_added: 'completed',
 };
 
 export const STATUS_LABELS: Record<ClientStatus, string> = {
@@ -129,7 +143,12 @@ export const STATUS_LABELS: Record<ClientStatus, string> = {
   realization: 'Реализация',
   excluded_from_mass: 'Исключение КМ',
   auction: 'Торги',
-  completed: 'Завершено',
+  other_au_waiting: 'Другой АУ · ждём нашего',
+  completed: 'Процедура завершена',
+  other_au_finished: 'Другой АУ · завершено',
+  client_refused: 'Отказ клиента',
+  duplicate: 'Дубль',
+  wrongly_added: 'Ошибочно внесён',
 };
 
 export const STATUS_DESCRIPTIONS: Record<ClientStatus, string> = {
@@ -169,8 +188,18 @@ export const STATUS_DESCRIPTIONS: Record<ClientStatus, string> = {
     'Суд исключил имущество из конкурсной массы (единственное жильё, личные вещи), оно не продаётся.',
   auction:
     'Имущество выставлено на электронную площадку, идут торги и расчёты с кредиторами.',
+  other_au_waiting:
+    'Дело ведёт другой управляющий: подали заявление на смену, ждём назначения нашего АУ. Работа не закрыта.',
   completed:
-    'Процедура завершена, дело в архиве. Из финала можно переоткрыть.',
+    'Суд завершил процедуру, клиент освобождён от обязательств.',
+  other_au_finished:
+    'Управляющим остаётся чужой АУ, смены не будет — мы по делу не работаем.',
+  client_refused:
+    'Клиент отказался от работы с нами.',
+  duplicate:
+    'Карточка заведена дважды: клиент уже есть в базе.',
+  wrongly_added:
+    'Карточка заведена по ошибке: завели не того человека.',
 };
 
 export type StatusFlag = 'action' | 'stop' | 'final' | null;
@@ -194,7 +223,12 @@ export const STATUS_FLAG: Record<ClientStatus, StatusFlag> = {
   realization: null,
   excluded_from_mass: null,
   auction: null,
+  other_au_waiting: 'action',
   completed: 'final',
+  other_au_finished: 'final',
+  client_refused: 'final',
+  duplicate: 'final',
+  wrongly_added: 'final',
 };
 
 export const COMMENT_REQUIRED_STATUSES: ClientStatus[] = [
@@ -255,9 +289,9 @@ const STAGE_BADGE: Record<ClientStage, { badge: string; bordered: string; dot: s
     dot: 'bg-amber-500',
   },
   completed: {
-    badge: 'bg-gray-100 text-gray-700',
-    bordered: 'bg-gray-100 text-gray-700 border-gray-200',
-    dot: 'bg-gray-500',
+    badge: 'bg-red-100 text-red-700',
+    bordered: 'bg-red-100 text-red-700 border-red-200',
+    dot: 'bg-red-500',
   },
 };
 
@@ -298,7 +332,7 @@ const STAGE_ICON_COLOR: Record<ClientStage, string> = {
   court: 'text-purple-600',
   restructuring: 'text-teal-600',
   realization: 'text-amber-600',
-  completed: 'text-gray-600',
+  completed: 'text-red-600',
 };
 
 function iconColor(status: ClientStatus): string {
@@ -326,7 +360,12 @@ const STATUS_ICONS: Record<ClientStatus, Icon> = {
   realization: Gavel,
   excluded_from_mass: Home,
   auction: Gavel,
+  other_au_waiting: Users,
   completed: CheckCircle2,
+  other_au_finished: UserX,
+  client_refused: XCircle,
+  duplicate: Copy,
+  wrongly_added: AlertTriangle,
 };
 
 export const STATUS_OPTIONS: {
@@ -352,6 +391,20 @@ export function isClientStatus(value: string): value is ClientStatus {
 export function isClientStage(value: string): value is ClientStage {
   return (STAGE_ORDER as readonly string[]).includes(value);
 }
+
+// Партнёр видит только факт завершения: любую причину из этапа «Завершено»
+// показываем одним словом, без разбивки на подстатусы.
+export function getPartnerStatusLabel(status: string): string {
+  return getStatusStage(status) === 'completed' ? 'Завершено' : getStatusLabel(status);
+}
+
+// Статусы-причины внутри этапа «Завершено»: партнёру их не показываем.
+export const PARTNER_HIDDEN_FINISH_STATUSES: ClientStatus[] = [
+  'other_au_finished',
+  'client_refused',
+  'duplicate',
+  'wrongly_added',
+];
 
 export function getStatusLabel(status: string): string {
   const normalized = normalizeClientStatus(status);
@@ -479,8 +532,21 @@ export const ALLOWED_TRANSITIONS: Record<ClientStatus, ClientStatus[]> = {
   creditors_to_realization: ['realization', 'excluded_from_mass', 'auction', 'completed'],
   realization: ['excluded_from_mass', 'auction', 'completed'],
   excluded_from_mass: ['auction', 'completed'],
-  auction: ['completed', 'excluded_from_mass', 'creditors_to_realization'],
+  auction: ['completed', 'other_au_waiting', 'excluded_from_mass', 'creditors_to_realization'],
+  other_au_waiting: [
+    'case_number_assigned',
+    'waiting_hearing',
+    'restructuring',
+    'realization',
+    'auction',
+    'other_au_finished',
+    'client_refused',
+  ],
   completed: ['auction', 'plan_execution', 'realization'],
+  other_au_finished: ['auction', 'other_au_waiting'],
+  client_refused: ['auction'],
+  duplicate: [],
+  wrongly_added: [],
 };
 
 export function getAllowedTransitions(

@@ -39,7 +39,13 @@ class TestStatusCategories:
         assert set(IN_COURT_STATUSES) == expected
 
     def test_completed_statuses(self):
-        assert COMPLETED_STATUSES == ["completed"]
+        assert COMPLETED_STATUSES == [
+            "completed",
+            "other_au_finished",
+            "client_refused",
+            "duplicate",
+            "wrongly_added",
+        ]
 
     def test_categories_match_catalog_stages(self):
         assert [s.value for s in statuses_of_stage(ClientStage.BEFORE_COURT)] == BEFORE_COURT_STATUSES

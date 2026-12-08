@@ -1,28 +1,29 @@
 import { useState, useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Search, Filter, Plus, ChevronRight, ChevronDown, X, Loader2 } from 'lucide-react';
+import { Search, Filter, Plus, ChevronRight, ChevronDown, X, Loader2, CheckCircle2 } from 'lucide-react';
 import { useInfiniteClients } from '../hooks/useClients';
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
 import CustomSelect from '../components/ui/CustomSelect';
 import {
+  PARTNER_HIDDEN_FINISH_STATUSES,
   STATUS_OPTIONS,
   getCategoryLabel,
+  getPartnerStatusLabel,
   getStatusBadgeClass,
   getStatusDotClass,
-  getStatusLabel,
 } from '../data/clientStatuses';
 
-type FilterCategory = 'all' | 'before_court' | 'in_court' | 'completed';
-const VALID_CATEGORIES: FilterCategory[] = ['all', 'before_court', 'in_court', 'completed'];
+type FilterCategory = 'active' | 'all' | 'completed';
+const VALID_CATEGORIES: FilterCategory[] = ['active', 'all', 'completed'];
 
 export default function ClientsList() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const searchQuery = searchParams.get('q') ?? '';
-  const filterCategoryRaw = searchParams.get('category') ?? 'all';
+  const filterCategoryRaw = searchParams.get('category') ?? 'active';
   const filterCategory: FilterCategory = VALID_CATEGORIES.includes(filterCategoryRaw as FilterCategory)
     ? (filterCategoryRaw as FilterCategory)
-    : 'all';
+    : 'active';
   const statusFilter = searchParams.get('status') ?? 'all';
   const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
 
@@ -103,10 +104,9 @@ export default function ClientsList() {
               value={filterCategory}
               onChange={(val) => setFilterCategory(val as FilterCategory)}
               options={[
+                { value: 'active', label: 'В работе' },
                 { value: 'all', label: 'Все клиенты' },
-                { value: 'before_court', label: 'ДО подачи в суд' },
-                { value: 'in_court', label: 'В суде' },
-                { value: 'completed', label: 'Завершено' },
+                { value: 'completed', label: 'Завершённые' },
               ]}
             />
           </div>
@@ -127,7 +127,7 @@ export default function ClientsList() {
                     <span className={`w-2 h-2 rounded-full ${getStatusDotClass(statusFilter)}`} />
                   )}
                   <span className="text-sm font-medium text-gray-700 truncate">
-                    {statusFilter === 'all' ? 'Все статусы' : getStatusLabel(statusFilter)}
+                    {statusFilter === 'all' ? 'Все статусы' : getPartnerStatusLabel(statusFilter)}
                   </span>
                 </div>
               </div>
@@ -184,7 +184,9 @@ export default function ClientsList() {
                     
                     {/* Status list */}
                     <div className="py-1">
-                      {STATUS_OPTIONS.map((opt) => {
+                      {STATUS_OPTIONS.filter(
+                        (opt) => !PARTNER_HIDDEN_FINISH_STATUSES.includes(opt.value),
+                      ).map((opt) => {
                         const OptIcon = opt.icon;
                         return (
                           <button
@@ -206,6 +208,23 @@ export default function ClientsList() {
                           </button>
                         );
                       })}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStatusFilter('all');
+                          setFilterCategory('completed');
+                          setIsStatusDropdownOpen(false);
+                        }}
+                        className={`w-full px-4 py-2.5 flex items-center gap-3 hover:bg-gray-50 transition-colors ${
+                          filterCategory === 'completed' ? 'bg-blue-50' : ''
+                        }`}
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-red-600" />
+                        <span className="text-sm text-gray-700 flex-1 text-left">Завершено</span>
+                        {filterCategory === 'completed' && (
+                          <div className="w-1.5 h-1.5 rounded-full bg-blue-600" />
+                        )}
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -258,7 +277,7 @@ export default function ClientsList() {
                         {getCategoryLabel(client.status)}
                       </p>
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusBadgeClass(client.status)}`}>
-                        {getStatusLabel(client.status)}
+                        {getPartnerStatusLabel(client.status)}
                       </span>
                     </div>
                     <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-gray-600" />
