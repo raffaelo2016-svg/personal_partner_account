@@ -7,7 +7,7 @@ class TestDashboardCategories:
     """Дашборд использует те же категории что и клиенты."""
 
     def test_before_court_count(self):
-        assert len(BEFORE_COURT_STATUSES) == 3
+        assert len(BEFORE_COURT_STATUSES) == 4
 
     def test_in_court_count(self):
         # «В суде» — широкий разрез: суд + реструктуризация + реализация.

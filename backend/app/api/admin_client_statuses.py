@@ -27,7 +27,7 @@ router = APIRouter(prefix="/admin/client-statuses", tags=["admin-client-statuses
 async def list_client_statuses(
     _current_user=Depends(require_role("admin")),  # noqa: B008
 ):
-    """Справочник: 5 этапов, 17 статусов и разрешённые переходы."""
+    """Справочник: 5 этапов, 25 статусов и разрешённые переходы."""
     return {
         "stages": [{"value": stage.value, "label": STAGE_LABELS[stage]} for stage in STAGE_ORDER],
         "statuses": [

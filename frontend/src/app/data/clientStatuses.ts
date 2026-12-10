@@ -14,6 +14,7 @@ import {
   Home,
   ListChecks,
   PauseCircle,
+  Scale,
   Send,
   Timer,
   Undo2,
@@ -24,7 +25,7 @@ import {
 import type { ComponentType } from 'react';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Каталог статусов дела: 24 статуса, 5 этапов.
+// Каталог статусов дела: 25 статусов, 5 этапов.
 // Источник истины — docs/STATUSES_17.md.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -32,6 +33,7 @@ export const CLIENT_STATUSES = [
   'documents_collection',
   'documents_formation',
   'sent_to_court',
+  'vns',
   'case_number_assigned',
   'left_without_motion',
   'application_returned',
@@ -101,6 +103,7 @@ export const STATUS_STAGE: Record<ClientStatus, ClientStage> = {
   documents_collection: 'before_court',
   documents_formation: 'before_court',
   sent_to_court: 'before_court',
+  vns: 'before_court',
   case_number_assigned: 'court',
   left_without_motion: 'court',
   application_returned: 'court',
@@ -128,6 +131,7 @@ export const STATUS_LABELS: Record<ClientStatus, string> = {
   documents_collection: 'Сбор документов',
   documents_formation: 'Формирование документов',
   sent_to_court: 'Отправка в суд',
+  vns: 'ВНС',
   case_number_assigned: 'Присвоен номер',
   left_without_motion: 'Без движения',
   application_returned: 'Заявление возвращено',
@@ -158,6 +162,7 @@ export const STATUS_DESCRIPTIONS: Record<ClientStatus, string> = {
     'Юристы готовят заявление и приложения: список кредиторов, опись имущества, выписки.',
   sent_to_court:
     'Пакет подан в арбитраж, ждём регистрации заявления судом.',
+  vns: 'ВНС — пометка по делу, отдельного пояснения нет.',
   case_number_assigned:
     'Суд зарегистрировал заявление, делу присвоен номер А…, заседание ещё не назначено.',
   left_without_motion:
@@ -208,6 +213,7 @@ export const STATUS_FLAG: Record<ClientStatus, StatusFlag> = {
   documents_collection: null,
   documents_formation: null,
   sent_to_court: null,
+  vns: null,
   case_number_assigned: null,
   left_without_motion: 'action',
   application_returned: 'action',
@@ -345,6 +351,7 @@ const STATUS_ICONS: Record<ClientStatus, Icon> = {
   documents_collection: FileText,
   documents_formation: FileCog,
   sent_to_court: Send,
+  vns: Scale,
   case_number_assigned: Hash,
   left_without_motion: PauseCircle,
   application_returned: Undo2,
@@ -497,8 +504,9 @@ export const COMPLETED_STATUSES: ClientStatus[] = [
 
 export const ALLOWED_TRANSITIONS: Record<ClientStatus, ClientStatus[]> = {
   documents_collection: ['documents_formation'],
-  documents_formation: ['sent_to_court', 'documents_collection'],
-  sent_to_court: ['case_number_assigned', 'application_returned', 'documents_formation'],
+  documents_formation: ['sent_to_court', 'documents_collection', 'vns'],
+  sent_to_court: ['case_number_assigned', 'application_returned', 'documents_formation', 'vns'],
+  vns: ['sent_to_court', 'documents_formation'],
   case_number_assigned: [
     'left_without_motion',
     'application_returned',
@@ -567,6 +575,7 @@ export const LEGACY_PROGRESS_INDEX: Record<string, number> = {
   documents_collection: 0,
   documents_formation: 1,
   sent_to_court: 2,
+  vns: 2,
   case_number_assigned: 3,
   left_without_motion: 3,
   application_returned: 3,

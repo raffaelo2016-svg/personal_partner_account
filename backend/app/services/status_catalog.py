@@ -1,4 +1,4 @@
-"""Единый справочник бизнес-статусов клиента: 24 статуса и 5 этапов.
+"""Единый справочник бизнес-статусов клиента: 25 статусов и 5 этапов.
 
 Источник истины — ``docs/STATUSES_17.md`` (решение от 02.12.2026). Порядок,
 подписи, этапы, пометки, обязательные поля и правила переходов живут только
@@ -11,12 +11,13 @@ client.status)``) работает без преобразований.
 
 from app.models.enums import ClientStage, ClientStatus
 
-# Порядок таблицы статусов (1..19): он же порядок в выпадающих списках,
+# Порядок таблицы статусов (1..25): он же порядок в выпадающих списках,
 # в аналитике и в линейном прогрессе.
 STATUS_ORDER: list[ClientStatus] = [
     ClientStatus.DOCUMENTS_COLLECTION,
     ClientStatus.DOCUMENTS_FORMATION,
     ClientStatus.SENT_TO_COURT,
+    ClientStatus.VNS,
     ClientStatus.CASE_NUMBER_ASSIGNED,
     ClientStatus.LEFT_WITHOUT_MOTION,
     ClientStatus.APPLICATION_RETURNED,
@@ -44,6 +45,7 @@ STATUS_LABELS: dict[ClientStatus, str] = {
     ClientStatus.DOCUMENTS_COLLECTION: "Сбор документов",
     ClientStatus.DOCUMENTS_FORMATION: "Формирование документов",
     ClientStatus.SENT_TO_COURT: "Отправка в суд",
+    ClientStatus.VNS: "ВНС",
     ClientStatus.CASE_NUMBER_ASSIGNED: "Присвоен номер",
     ClientStatus.LEFT_WITHOUT_MOTION: "Без движения",
     ClientStatus.APPLICATION_RETURNED: "Заявление возвращено",
@@ -74,6 +76,7 @@ STATUS_DESCRIPTIONS: dict[ClientStatus, str] = {
         "Юристы готовят заявление и приложения: список кредиторов, опись имущества, выписки."
     ),
     ClientStatus.SENT_TO_COURT: "Пакет подан в арбитраж, ждём регистрации заявления судом.",
+    ClientStatus.VNS: "ВНС — пометка по делу, отдельного пояснения нет.",
     ClientStatus.CASE_NUMBER_ASSIGNED: (
         "Суд зарегистрировал заявление, делу присвоен номер А…, заседание ещё не назначено."
     ),
@@ -119,6 +122,7 @@ STATUS_STAGE: dict[ClientStatus, ClientStage] = {
     ClientStatus.DOCUMENTS_COLLECTION: ClientStage.BEFORE_COURT,
     ClientStatus.DOCUMENTS_FORMATION: ClientStage.BEFORE_COURT,
     ClientStatus.SENT_TO_COURT: ClientStage.BEFORE_COURT,
+    ClientStatus.VNS: ClientStage.BEFORE_COURT,
     ClientStatus.CASE_NUMBER_ASSIGNED: ClientStage.COURT,
     ClientStatus.LEFT_WITHOUT_MOTION: ClientStage.COURT,
     ClientStatus.APPLICATION_RETURNED: ClientStage.COURT,
@@ -149,6 +153,7 @@ STATUS_FLAG: dict[ClientStatus, str | None] = {
     ClientStatus.DOCUMENTS_COLLECTION: None,
     ClientStatus.DOCUMENTS_FORMATION: None,
     ClientStatus.SENT_TO_COURT: None,
+    ClientStatus.VNS: None,
     ClientStatus.CASE_NUMBER_ASSIGNED: None,
     ClientStatus.LEFT_WITHOUT_MOTION: "action",
     ClientStatus.APPLICATION_RETURNED: "action",
@@ -200,12 +205,18 @@ COMMENT_REQUIRED: dict[ClientStatus, str] = {
 # Реструктуризация зачастую переходит в реализацию — это штатный путь.
 STATUS_TRANSITIONS: dict[ClientStatus, list[ClientStatus]] = {
     ClientStatus.DOCUMENTS_COLLECTION: [ClientStatus.DOCUMENTS_FORMATION],
-    ClientStatus.DOCUMENTS_FORMATION: [ClientStatus.SENT_TO_COURT, ClientStatus.DOCUMENTS_COLLECTION],
+    ClientStatus.DOCUMENTS_FORMATION: [
+        ClientStatus.SENT_TO_COURT,
+        ClientStatus.DOCUMENTS_COLLECTION,
+        ClientStatus.VNS,
+    ],
     ClientStatus.SENT_TO_COURT: [
         ClientStatus.CASE_NUMBER_ASSIGNED,
         ClientStatus.APPLICATION_RETURNED,
         ClientStatus.DOCUMENTS_FORMATION,
+        ClientStatus.VNS,
     ],
+    ClientStatus.VNS: [ClientStatus.SENT_TO_COURT, ClientStatus.DOCUMENTS_FORMATION],
     ClientStatus.CASE_NUMBER_ASSIGNED: [
         ClientStatus.LEFT_WITHOUT_MOTION,
         ClientStatus.APPLICATION_RETURNED,

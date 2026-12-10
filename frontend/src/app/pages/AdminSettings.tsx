@@ -271,7 +271,7 @@ export default function AdminSettings() {
           </div>
           <div>
             <h2 className="text-xl font-semibold text-gray-900">Статусы дел</h2>
-            <p className="text-sm text-gray-600">17 статусов, 5 этапов — справочник</p>
+            <p className="text-sm text-gray-600">25 статусов, 5 этапов — справочник</p>
           </div>
         </div>
         <p className="mb-6 text-sm text-gray-600">

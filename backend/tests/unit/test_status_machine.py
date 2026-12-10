@@ -212,7 +212,7 @@ class TestStageCatalog:
         assert covered == STATUS_ORDER
 
     def test_statuses_of_stage_counts(self):
-        assert len(statuses_of_stage(ClientStage.BEFORE_COURT)) == 3
+        assert len(statuses_of_stage(ClientStage.BEFORE_COURT)) == 4
         assert len(statuses_of_stage(ClientStage.COURT)) == 8
         assert len(statuses_of_stage(ClientStage.RESTRUCTURING)) == 4
         assert len(statuses_of_stage(ClientStage.REALIZATION)) == 4
@@ -247,12 +247,12 @@ class TestStageCatalog:
 
 
 class TestStatusCatalog:
-    """Справочник целиком: 24 статуса, подписи, пояснения, пометки, алиасы."""
+    """Справочник целиком: 25 статусов, подписи, пояснения, пометки, алиасы."""
 
-    def test_seventeen_statuses(self):
-        assert len(ClientStatus) == 24
-        assert len(STATUS_ORDER) == 24
-        assert len(set(STATUS_ORDER)) == 24
+    def test_status_count(self):
+        assert len(ClientStatus) == 25
+        assert len(STATUS_ORDER) == 25
+        assert len(set(STATUS_ORDER)) == 25
 
     def test_status_order_covers_enum(self):
         assert set(STATUS_ORDER) == set(ClientStatus)
@@ -372,7 +372,7 @@ class TestClientStatusEnum:
             ClientStatus("documents_decision")
 
     def test_count(self):
-        assert len(ClientStatus) == 24
+        assert len(ClientStatus) == 25
 
     def test_stage_count(self):
         assert len(ClientStage) == 5

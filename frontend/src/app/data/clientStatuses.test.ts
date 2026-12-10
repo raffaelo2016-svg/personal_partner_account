@@ -25,8 +25,8 @@ import {
 } from './clientStatuses';
 
 describe('status catalog structure', () => {
-  it('has 24 statuses and 5 stages', () => {
-    expect(CLIENT_STATUSES).toHaveLength(24);
+  it('has 25 statuses and 5 stages', () => {
+    expect(CLIENT_STATUSES).toHaveLength(25);
     expect(STAGE_ORDER).toHaveLength(5);
   });
 
@@ -55,7 +55,7 @@ describe('status catalog structure', () => {
   });
 
   it('splits statuses by stage counts', () => {
-    expect(getStatusesByStage('before_court')).toHaveLength(3);
+    expect(getStatusesByStage('before_court')).toHaveLength(4);
     expect(getStatusesByStage('court')).toHaveLength(8);
     expect(getStatusesByStage('restructuring')).toHaveLength(4);
     expect(getStatusesByStage('realization')).toHaveLength(4);
@@ -143,7 +143,7 @@ describe('resolveStatusCatalog', () => {
     expect(entry?.description).toBe('Новое пояснение из API');
     expect(entry?.comment_required).toBe(true);
     // Остальные статусы не потерялись.
-    expect(resolved.statuses).toHaveLength(24);
+    expect(resolved.statuses).toHaveLength(25);
   });
 
   it('uses API transitions when they are valid', () => {
@@ -169,8 +169,8 @@ describe('resolveStatusCatalog', () => {
 
 describe('catalog integrity', () => {
   it('keeps local labels and transitions in sync', () => {
-    expect(Object.keys(STATUS_LABELS)).toHaveLength(24);
-    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(24);
+    expect(Object.keys(STATUS_LABELS)).toHaveLength(25);
+    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(25);
     expect(Object.keys(LEGACY_PROGRESS_INDEX).length).toBeGreaterThanOrEqual(17);
   });
 });

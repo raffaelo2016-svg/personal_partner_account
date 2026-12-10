@@ -147,9 +147,9 @@ describe('getStatusDotClass', () => {
 });
 
 describe('STATUS_LABELS completeness', () => {
-  it('has labels for all 24 statuses', () => {
-    expect(Object.keys(STATUS_LABELS)).toHaveLength(24);
-    expect(CLIENT_STATUSES).toHaveLength(24);
+  it('has labels for all 25 statuses', () => {
+    expect(Object.keys(STATUS_LABELS)).toHaveLength(25);
+    expect(CLIENT_STATUSES).toHaveLength(25);
     for (const status of CLIENT_STATUSES) {
       expect(STATUS_LABELS[status]).toBeTruthy();
     }
@@ -166,6 +166,7 @@ describe('category classification', () => {
       'documents_collection',
       'documents_formation',
       'sent_to_court',
+      'vns',
     ]);
     expect(IN_COURT_STATUSES).toContain('waiting_hearing');
     expect(IN_COURT_STATUSES).toContain('plan_execution');
@@ -424,7 +425,7 @@ describe('status transitions validity', () => {
   });
 
   it('every status has at least one transition, кроме терминальных', () => {
-    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(24);
+    expect(Object.keys(ALLOWED_TRANSITIONS)).toHaveLength(25);
     for (const status of CLIENT_STATUSES) {
       const terminal = ['duplicate', 'wrongly_added'].includes(status);
       expect(ALLOWED_TRANSITIONS[status].length).toBeGreaterThanOrEqual(terminal ? 0 : 1);

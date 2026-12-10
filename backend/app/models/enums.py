@@ -29,7 +29,7 @@ class ClientStage(StrEnum):
 
 
 class ClientStatus(StrEnum):
-    """19 бизнес-статусов клиента, порядок — как в docs/STATUSES_17.md.
+    """25 бизнес-статусов клиента, порядок — как в docs/STATUSES_17.md.
 
     Код ``waiting_hearing`` сохранён с прежних времён: изменилась только
     подпись («Назначено заседание»), поэтому старые записи в базе живут.
@@ -42,6 +42,8 @@ class ClientStatus(StrEnum):
     DOCUMENTS_COLLECTION = "documents_collection"
     DOCUMENTS_FORMATION = "documents_formation"
     SENT_TO_COURT = "sent_to_court"
+    # ВНС — отдельная пометка этапа «До суда», ставится вручную (10.12.2026).
+    VNS = "vns"
     CASE_NUMBER_ASSIGNED = "case_number_assigned"
     LEFT_WITHOUT_MOTION = "left_without_motion"
     APPLICATION_RETURNED = "application_returned"

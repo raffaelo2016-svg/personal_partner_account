@@ -15,7 +15,7 @@ class TestStatusCategories:
     """
 
     def test_before_court_statuses(self):
-        expected = {"documents_collection", "documents_formation", "sent_to_court"}
+        expected = {"documents_collection", "documents_formation", "sent_to_court", "vns"}
         assert set(BEFORE_COURT_STATUSES) == expected
 
     def test_in_court_statuses(self):
