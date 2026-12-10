@@ -571,7 +571,7 @@ export default function CourtFees() {
           </li>
           <li className="flex items-start gap-2">
             <span className="text-blue-600 mt-1">•</span>
-            <span>Срок оплаты: {summary?.payment_term_days ?? 10} дней с момента добавления клиента</span>
+            <span>Срок оплаты: {summary?.payment_term_days ?? 10} дней после признания банкротом</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="text-blue-600 mt-1">•</span>
