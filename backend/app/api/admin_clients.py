@@ -103,6 +103,7 @@ async def list_all_clients(
     status: str | None = Query(None),  # noqa: B008
     stage: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
+    category: str | None = Query(None, pattern="^(active|all|completed)$"),  # noqa: B008
     verification: str | None = Query(None, pattern="^(checked|unchecked)$"),  # noqa: B008
     arbitration_manager_id: str | None = Query(None),  # noqa: B008
     pagination: PaginationParams = Depends(),  # noqa: B008
@@ -119,6 +120,8 @@ async def list_all_clients(
         client_type=type,
         status=status,
         stage=stage,
+        # «active» — без завершённых, «completed» — только они, «all» — все.
+        category=category,
         verification=verification,
         arbitration_manager_id=arbitration_manager_id,
         with_verification=can_verify,

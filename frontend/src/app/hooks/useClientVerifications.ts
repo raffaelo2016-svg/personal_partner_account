@@ -19,7 +19,7 @@ export function useClientVerificationQueue(
 }
 
 export function useClientVerificationSummary(
-  filters: { search?: string; status?: string; stage?: string; partner_id?: string },
+  filters: { search?: string; status?: string; stage?: string; partner_id?: string; category?: string },
   options: { enabled?: boolean } = {},
 ) {
   return useQuery({

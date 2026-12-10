@@ -1,8 +1,13 @@
 """Admin clients: get, update, фильтрация."""
 
-from httpx import AsyncClient
+import uuid
 
+from httpx import AsyncClient
+from sqlalchemy import update
+
+from app.models.client import Client
 from tests.api_integration.conftest import auth, create_client
+from tests.conftest import async_session_test
 
 
 class TestAdminClients:
@@ -202,3 +207,45 @@ class TestAdminClientStageFilter:
             headers=auth(admin_token),
         )
         assert resp.status_code == 400
+
+
+class TestAdminClientCategoryFilter:
+    """Режим списка: «В работе» без завершённых, «Завершённые» — только они."""
+
+    async def _set_status(self, client_id: str, status: str) -> None:
+        async with async_session_test() as session:
+            await session.execute(update(Client).where(Client.id == uuid.UUID(client_id)).values(status=status))
+            await session.commit()
+
+    async def test_active_excludes_completed(self, client: AsyncClient, admin_token, partner_token):
+        working = await create_client(client, partner_token, full_name="Категория: в работе")
+        finished = await create_client(client, partner_token, full_name="Категория: завершённый")
+        await self._set_status(finished["id"], "completed")
+
+        active_resp = await client.get(
+            "/api/v1/admin/clients",
+            params={"category": "active", "search": "Категория:"},
+            headers=auth(admin_token),
+        )
+        assert active_resp.status_code == 200
+        active_ids = {item["id"] for item in active_resp.json()["items"]}
+        assert working["id"] in active_ids
+        assert finished["id"] not in active_ids
+
+        completed_resp = await client.get(
+            "/api/v1/admin/clients",
+            params={"category": "completed", "search": "Категория:"},
+            headers=auth(admin_token),
+        )
+        assert completed_resp.status_code == 200
+        completed_ids = {item["id"] for item in completed_resp.json()["items"]}
+        assert finished["id"] in completed_ids
+        assert working["id"] not in completed_ids
+
+    async def test_unknown_category_is_rejected(self, client: AsyncClient, admin_token):
+        resp = await client.get(
+            "/api/v1/admin/clients",
+            params={"category": "archived"},
+            headers=auth(admin_token),
+        )
+        assert resp.status_code == 422

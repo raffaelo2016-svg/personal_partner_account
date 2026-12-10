@@ -45,6 +45,16 @@ import {
 // префиксом: коды «realization» и «completed» есть и у этапа, и у статуса.
 const STAGE_FILTER_PREFIX = 'stage:';
 
+// Область списка: по умолчанию «Без завершённых», чтобы в работе было видно
+// только текущие дела.
+type ClientScope = 'active' | 'all' | 'completed';
+
+const SCOPE_OPTIONS: { value: ClientScope; label: string }[] = [
+  { value: 'active', label: 'Без завершённых' },
+  { value: 'all', label: 'Все клиенты' },
+  { value: 'completed', label: 'Завершённые' },
+];
+
 // Цвета этапов те же, что у чипов в таблице, чтобы фильтр читался знакомо.
 const STAGE_TONE: Record<ClientStage, SelectTone> = {
   before_court: 'blue',
@@ -66,6 +76,10 @@ export default function AdminClients() {
   const [isExporting, setIsExporting] = useState(false);
   const verificationParam = (searchParams.get('verification') ?? '') as '' | 'checked' | 'unchecked';
 
+  // Режим списка: по умолчанию скрываем завершённые дела — их видно по переключателю.
+  const scopeParam = searchParams.get('category');
+  const scope: ClientScope = scopeParam === 'all' || scopeParam === 'completed' ? scopeParam : 'active';
+
   const { data: me } = useMe();
   const canVerify = me?.role === 'super_admin' || !!me?.can_verify_clients;
   const setVerificationMutation = useSetClientVerification();
@@ -76,11 +90,22 @@ export default function AdminClients() {
     : undefined;
   const selectedStatus = filterStatus !== 'all' && !selectedStage ? filterStatus : undefined;
 
+  // Явно выбранный статус или этап важнее режима: иначе «Завершено» в режиме
+  // «В работе» давал бы пустой список.
+  const categoryFilter = selectedStatus || selectedStage
+    ? undefined
+    : scope === 'active'
+      ? 'active'
+      : scope === 'completed'
+        ? 'completed'
+        : undefined;
+
   const filters = {
     search: searchQuery || undefined,
     status: selectedStatus,
     stage: selectedStage,
     partner_id: partnerIdParam,
+    category: categoryFilter,
     verification: verificationParam || undefined,
     arbitration_manager_id: filterManager !== 'all' ? filterManager : undefined,
   };
@@ -90,6 +115,31 @@ export default function AdminClients() {
     status: selectedStatus,
     stage: selectedStage,
     partner_id: partnerIdParam,
+    category: categoryFilter,
+  };
+
+  const applyScope = (value: ClientScope) => {
+    const next = new URLSearchParams(searchParams);
+    if (value === 'active') next.delete('category');
+    else next.set('category', value);
+    setSearchParams(next, { replace: true });
+  };
+
+  const selectScope = (value: ClientScope) => {
+    // Режим меняет выборку целиком, поэтому прежний статус сбрасываем.
+    setFilterStatus('all');
+    applyScope(value);
+  };
+
+  const selectStatus = (value: string) => {
+    setFilterStatus(value);
+    const stage = value.startsWith(STAGE_FILTER_PREFIX)
+      ? (value.slice(STAGE_FILTER_PREFIX.length) as ClientStage)
+      : STATUS_STAGE[value as keyof typeof STATUS_STAGE];
+    if (!stage) return;
+    // Не даём фильтру статуса конфликтовать с режимом списка.
+    if (stage === 'completed' && scope === 'active') applyScope('completed');
+    if (stage !== 'completed' && scope === 'completed') applyScope('active');
   };
   const { data: verificationSummary } = useClientVerificationSummary(summaryFilters, {
     enabled: canVerify,
@@ -142,6 +192,7 @@ export default function AdminClients() {
         status: selectedStatus,
         stage: selectedStage,
         partner_id: partnerIdParam,
+        category: categoryFilter,
         arbitration_manager_id: filterManager !== 'all' ? filterManager : undefined,
       });
       const url = URL.createObjectURL(blob);
@@ -268,7 +319,7 @@ export default function AdminClients() {
                 <label className="block text-xs font-medium text-gray-700 mb-1">Статус</label>
                 <CustomSelect
                   value={filterStatus}
-                  onChange={setFilterStatus}
+                  onChange={selectStatus}
                   groups={statusFilterGroups}
                 />
               </div>
@@ -294,10 +345,14 @@ export default function AdminClients() {
                 <button
                   className="flex items-center gap-1 px-3 py-1.5 text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
                   onClick={() => {
+                    // Один переход: иначе два setSearchParams перетрут друг друга.
+                    const next = new URLSearchParams(searchParams);
+                    next.delete('verification');
+                    next.delete('category');
+                    setSearchParams(next, { replace: true });
                     setFilterStatus('all');
                     setFilterManager('all');
                     setSearchQuery('');
-                    setVerification('');
                   }}
                 >
                   <X className="w-4 h-4" />
@@ -354,9 +409,27 @@ export default function AdminClients() {
         </div>
       )}
 
-      {/* Результаты */}
-      <div className="flex items-center justify-between text-sm text-gray-600">
-        <span>Найдено записей: <span className="font-medium text-gray-900">{total}</span></span>
+      {/* Область списка и счётчик */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center rounded-lg border border-gray-200 bg-white p-1 text-sm shadow-sm">
+          {SCOPE_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => selectScope(option.value)}
+              className={`rounded-md px-3 py-1.5 ${
+                scope === option.value
+                  ? 'bg-blue-600 font-medium text-white'
+                  : 'text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-sm text-gray-600">
+          Найдено записей: <span className="font-medium text-gray-900">{total}</span>
+        </span>
       </div>
 
       {/* Таблица клиентов */}

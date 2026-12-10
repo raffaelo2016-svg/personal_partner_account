@@ -213,6 +213,7 @@ export async function fetchAdminClients(filters: ClientFilters = {}): Promise<Pa
   if (filters.status) params.set('status', filters.status);
   if (filters.stage) params.set('stage', filters.stage);
   if (filters.partner_id) params.set('partner_id', filters.partner_id);
+  if (filters.category) params.set('category', filters.category);
   if (filters.verification) params.set('verification', filters.verification);
   if (filters.arbitration_manager_id) params.set('arbitration_manager_id', filters.arbitration_manager_id);
   if (filters.page) params.set('page', String(filters.page));
