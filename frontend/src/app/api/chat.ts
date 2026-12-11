@@ -60,6 +60,13 @@ export interface ChatMessageData {
   created_at: string;
 }
 
+/** Ответ поиска по переписке: страница совпадений и их число по всей комнате. */
+export interface ChatMessageSearchData {
+  query: string;
+  total: number;
+  items: ChatMessageData[];
+}
+
 export interface ChatMessageEventData {
   id: string;
   room_id: string;
@@ -100,6 +107,18 @@ export async function fetchChatMessages(
   params: { limit?: number; before?: string } = {},
 ): Promise<ChatMessageData[]> {
   const res = await apiClient.get<ChatMessageData[]>(`/chat/rooms/${roomId}/messages`, { params });
+  return res.data;
+}
+
+/** Поиск по переписке комнаты: текст сообщений и названия файлов. */
+export async function searchChatMessages(
+  roomId: string,
+  query: string,
+  params: { limit?: number; offset?: number } = {},
+): Promise<ChatMessageSearchData> {
+  const res = await apiClient.get<ChatMessageSearchData>(`/chat/rooms/${roomId}/search`, {
+    params: { q: query, ...params },
+  });
   return res.data;
 }
 
@@ -159,6 +178,18 @@ export async function fetchAdminChatMessages(
 
 export async function fetchAdminChatMessageEvents(roomId: string): Promise<ChatMessageEventData[]> {
   const res = await apiClient.get<ChatMessageEventData[]>(`/admin/chat/rooms/${roomId}/events`);
+  return res.data;
+}
+
+/** Поиск по переписке комнаты в админке. */
+export async function searchAdminChatMessages(
+  roomId: string,
+  query: string,
+  params: { limit?: number; offset?: number } = {},
+): Promise<ChatMessageSearchData> {
+  const res = await apiClient.get<ChatMessageSearchData>(`/admin/chat/rooms/${roomId}/search`, {
+    params: { q: query, ...params },
+  });
   return res.data;
 }
 

@@ -124,3 +124,15 @@ class ChatMessageEventRead(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ChatMessageSearchRead(BaseModel):
+    """Страница совпадений поиска по переписке и их общее число.
+
+    ``total`` считается по всей комнате, а ``items`` — только текущая
+    страница: интерфейс показывает «Найдено N» и догружает остальное.
+    """
+
+    query: str
+    total: int
+    items: list[ChatMessageRead] = Field(default_factory=list)

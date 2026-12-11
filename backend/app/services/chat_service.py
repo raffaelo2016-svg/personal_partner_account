@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import structlog
 from fastapi import UploadFile
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -803,6 +803,83 @@ async def get_admin_messages(
     q = q.order_by(ChatMessage.created_at.desc()).limit(limit)
     rows = (await session.execute(q)).scalars().all()
     return await _messages_to_read(session, list(reversed(rows)), str(viewer.id))
+
+
+_LIKE_ESCAPE = "\\"
+SEARCH_PAGE_SIZE = 30
+
+
+def _like_pattern(term: str) -> str:
+    """Шаблон LIKE для поиска подстроки.
+
+    Пользователь ищет обычный текст, поэтому ``%`` и ``_`` в запросе должны
+    остаться обычными символами, а не масками.
+    """
+    escaped = term.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
+    escaped = escaped.replace("%", f"{_LIKE_ESCAPE}%").replace("_", f"{_LIKE_ESCAPE}_")
+    return f"%{escaped}%"
+
+
+async def search_messages(
+    session: AsyncSession,
+    room_id: str,
+    *,
+    query: str,
+    limit: int = SEARCH_PAGE_SIZE,
+    offset: int = 0,
+    partner_id: str | None = None,
+    viewer: User | None = None,
+) -> tuple[list[ChatMessageRead], int]:
+    """Поиск по переписке комнаты: текст сообщений и названия файлов.
+
+    Партнёр ищет только в своей комнате (``partner_id``), сотрудник — в
+    комнате, к которой у него есть доступ (``viewer``). Возвращает страницу
+    совпадений от новых к старым и их общее число по всей комнате.
+    """
+    room = await session.get(ChatRoom, room_id)
+    if not room:
+        raise NotFound("Chat room not found")
+    if partner_id is not None:
+        if str(room.partner_id) != partner_id:
+            raise Forbidden("Access denied")
+    elif viewer is not None:
+        if room.type not in STAFF_ROOM_TYPES:
+            raise NotFound("Admin chat room not found")
+        await ensure_staff_room_access(session, room, viewer)
+    else:  # pragma: no cover - вызывающий код обязан передать контекст доступа
+        raise Forbidden("Access denied")
+
+    term = query.strip()
+    if not term:
+        return [], 0
+
+    pattern = _like_pattern(term)
+    condition = and_(
+        ChatMessage.room_id == room_id,
+        ChatMessage.deleted_at.is_(None),
+        or_(
+            ChatMessage.text.ilike(pattern, escape=_LIKE_ESCAPE),
+            ChatMessage.attachment_filename.ilike(pattern, escape=_LIKE_ESCAPE),
+        ),
+    )
+    total = (
+        await session.execute(select(func.count()).select_from(ChatMessage).where(condition))
+    ).scalar_one()
+    rows = (
+        (
+            await session.execute(
+                select(ChatMessage)
+                .where(condition)
+                .order_by(ChatMessage.created_at.desc())
+                .limit(limit)
+                .offset(offset),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    viewer_id = str(viewer.id) if viewer is not None else None
+    return await _messages_to_read(session, list(reversed(rows)), viewer_id), int(total)
 
 
 async def get_admin_message_events(

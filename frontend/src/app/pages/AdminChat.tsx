@@ -26,6 +26,9 @@ import { useTextQuote } from '../hooks/useTextQuote';
 import { quoteFromReply, toQuotePayload, type QuotePayload, type QuoteView } from '../utils/quote';
 import { decodeChatText } from '../utils/chatText';
 import { revealQuotedMessage } from '../utils/quoteNavigation';
+import { revealSearchMatch } from '../utils/chatSearchNavigation';
+import { CHAT_SEARCH_JUMP_MAX_PAGES } from '../utils/chatSearch';
+import ChatSearchPanel from '../components/ChatSearchPanel';
 import { TaskChatList, TaskChatThread } from '../components/TaskChatsPanel';
 import type { TaskChatData } from '../api/tasks';
 import Avatar from '../components/Avatar';
@@ -50,6 +53,11 @@ export default function AdminChat() {
   /** Цитата, к которой надо прокрутить чат. */
   const [pendingQuote, setPendingQuote] = useState<QuoteView | null>(null);
   const quoteAttemptsRef = useRef(0);
+  /** Панель поиска по переписке открыта справа от ленты. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  /** Сообщение из результатов поиска, к которому надо перейти. */
+  const [pendingSearchHit, setPendingSearchHit] = useState<{ messageId: string; term: string } | null>(null);
+  const searchJumpAttemptsRef = useRef(0);
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showJournal, setShowJournal] = useState(false);
@@ -281,10 +289,35 @@ export default function AdminChat() {
     setPendingQuote(null);
   }, [pendingQuote, cachedMessages, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
+  // Переход из результатов поиска: догружаем историю, пока сообщение не найдётся.
+  useEffect(() => {
+    if (!pendingSearchHit) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    if (revealSearchMatch(container, pendingSearchHit.messageId, pendingSearchHit.term)) {
+      setPendingSearchHit(null);
+      return;
+    }
+    if (hasNextPage && !isFetchingNextPage && searchJumpAttemptsRef.current < CHAT_SEARCH_JUMP_MAX_PAGES) {
+      searchJumpAttemptsRef.current += 1;
+      void fetchNextPage();
+      return;
+    }
+    setPendingSearchHit(null);
+  }, [pendingSearchHit, cachedMessages, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const handleSearchJump = useCallback((message: ChatMessageData, query: string) => {
+    searchJumpAttemptsRef.current = 0;
+    setPendingSearchHit({ messageId: message.id, term: query });
+  }, []);
+
   useEffect(() => {
     setQuote(null);
     setPendingQuote(null);
     quoteAttemptsRef.current = 0;
+    setSearchOpen(false);
+    setPendingSearchHit(null);
+    searchJumpAttemptsRef.current = 0;
   }, [activeRoomId]);
 
   const handleEmojiPick = useCallback((token: string) => {
@@ -522,14 +555,30 @@ export default function AdminChat() {
                 <h3 className="font-semibold text-gray-900 truncate">{activeRoom.partner_name ?? 'Партнёр'}</h3>
                 <p className="text-sm text-gray-500">{roomType === 'tech_support' ? 'Техническая поддержка' : 'Чат с партнёром'}</p>
               </div>
-              {roomType === 'admin' && <button
-                type="button"
-                onClick={() => setShowJournal((value) => !value)}
-                className="ml-auto inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-              >
-                <History className="h-4 w-4" />
-                История изменений
-              </button>}
+              <div className="ml-auto flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen((value) => !value)}
+                  aria-label="Поиск по чату"
+                  aria-pressed={searchOpen}
+                  title="Поиск по чату"
+                  className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                    searchOpen
+                      ? 'border-blue-300 bg-blue-50 text-blue-700'
+                      : 'border-gray-300 text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  <Search className="h-4 w-4" />
+                </button>
+                {roomType === 'admin' && <button
+                  type="button"
+                  onClick={() => setShowJournal((value) => !value)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                >
+                  <History className="h-4 w-4" />
+                  История изменений
+                </button>}
+              </div>
             </div>
 
             {showJournal && (
@@ -555,75 +604,86 @@ export default function AdminChat() {
               </div>
             )}
 
-            <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto p-6 space-y-4">
-              {isFetchingNextPage && <div className="flex justify-center py-2"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>}
-              {messagesLoading && <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>}
-              {!messagesLoading && allMessages.length === 0 && (
-                <div className="flex flex-col items-center justify-center h-full text-gray-400">
-                  <MessageSquare className="w-12 h-12 mb-3" /><p className="text-lg font-medium">Нет сообщений</p><p className="text-sm">Напишите первое сообщение партнёру</p>
-                </div>
-              )}
-              {allMessages.map((msg) => {
-                const isAdmin = msg.sender_type === 'admin';
-                const senderLabel = isAdmin
-                  ? (msg.sender_name?.trim() || 'Сотрудник')
-                  : (msg.sender_name?.trim() || activeRoom.partner_name || 'Партнёр');
-                const quoteInMessage = quoteFromReply(msg.reply);
-                return (
-                  <div
-                    key={msg.id}
-                    data-chat-message={msg.id}
-                    data-chat-message-author={senderLabel}
-                    className={`flex ${isAdmin ? 'justify-end' : 'justify-start'}`}
-                  >
-                    <div className={`relative max-w-md group flex flex-col ${isAdmin ? 'items-end' : 'items-start'}`}>
-                      <div className={`mb-1 flex items-center gap-2${isAdmin ? ' flex-row-reverse' : ''}`}>
-                        <Avatar
-                          src={msg.sender_avatar_url}
-                          name={msg.sender_name}
-                          fallbackText={isAdmin ? 'Сотрудник' : activeRoom.partner_name}
-                          size="xs"
-                        />
-                        <span className="max-w-[15rem] truncate text-xs text-gray-500">
-                          {senderLabel}
-                        </span>
-                      </div>
-                      <div translate="no" className={`rounded-2xl px-4 py-3 ${isAdmin ? 'bg-slate-700 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>
-                        {quoteInMessage ? (
-                          <ChatQuoteBlock quote={quoteInMessage} own={isAdmin} onNavigate={setPendingQuote} />
-                        ) : null}
-                        {msg.text ? <p data-chat-message-text>{renderChatText(msg.text, emojiByCode)}</p> : null}
-                        {renderAttachment(msg, isAdmin, senderLabel)}
-                      </div>
-                      <ReactionBar
-                        reactions={msg.reactions}
-                        emojiByCode={emojiByCode}
-                        alignEnd={isAdmin}
-                        onToggle={(emoji) => handleToggleReaction(msg, emoji)}
-                      />
-                      <div className={`flex items-center gap-0.5 mt-1 ${isAdmin ? 'justify-end' : 'justify-start'}`}>
-                        <span className="text-xs text-gray-500">{formatTime(msg.created_at, tz)}</span>
-                        {isAdmin && <MessageStatus status={msg.delivery_status} />}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteMessage(msg.id)}
-                        disabled={deleteMutation.isPending}
-                        aria-label="Удалить сообщение"
-                        title="Удалить сообщение"
-                        className="absolute -top-2 -right-2 z-10 rounded-full border border-gray-200 bg-white p-1 text-gray-400 opacity-0 shadow-sm transition-opacity hover:border-red-200 hover:text-red-600 group-hover:opacity-100 disabled:cursor-not-allowed"
-                      >
-                        {deleteMutation.isPending ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </div>
+            <div className="flex min-h-0 flex-1">
+              <div ref={scrollContainerRef} onScroll={handleScroll} className="min-w-0 flex-1 overflow-y-auto p-6 space-y-4">
+                {isFetchingNextPage && <div className="flex justify-center py-2"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>}
+                {messagesLoading && <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>}
+                {!messagesLoading && allMessages.length === 0 && (
+                  <div className="flex flex-col items-center justify-center h-full text-gray-400">
+                    <MessageSquare className="w-12 h-12 mb-3" /><p className="text-lg font-medium">Нет сообщений</p><p className="text-sm">Напишите первое сообщение партнёру</p>
                   </div>
-                );
-              })}
-              <div ref={messagesEndRef} />
+                )}
+                {allMessages.map((msg) => {
+                  const isAdmin = msg.sender_type === 'admin';
+                  const senderLabel = isAdmin
+                    ? (msg.sender_name?.trim() || 'Сотрудник')
+                    : (msg.sender_name?.trim() || activeRoom.partner_name || 'Партнёр');
+                  const quoteInMessage = quoteFromReply(msg.reply);
+                  return (
+                    <div
+                      key={msg.id}
+                      data-chat-message={msg.id}
+                      data-chat-message-author={senderLabel}
+                      className={`flex ${isAdmin ? 'justify-end' : 'justify-start'}`}
+                    >
+                      <div className={`relative max-w-md group flex flex-col ${isAdmin ? 'items-end' : 'items-start'}`}>
+                        <div className={`mb-1 flex items-center gap-2${isAdmin ? ' flex-row-reverse' : ''}`}>
+                          <Avatar
+                            src={msg.sender_avatar_url}
+                            name={msg.sender_name}
+                            fallbackText={isAdmin ? 'Сотрудник' : activeRoom.partner_name}
+                            size="xs"
+                          />
+                          <span className="max-w-[15rem] truncate text-xs text-gray-500">
+                            {senderLabel}
+                          </span>
+                        </div>
+                        <div translate="no" className={`rounded-2xl px-4 py-3 ${isAdmin ? 'bg-slate-700 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>
+                          {quoteInMessage ? (
+                            <ChatQuoteBlock quote={quoteInMessage} own={isAdmin} onNavigate={setPendingQuote} />
+                          ) : null}
+                          {msg.text ? <p data-chat-message-text>{renderChatText(msg.text, emojiByCode)}</p> : null}
+                          {renderAttachment(msg, isAdmin, senderLabel)}
+                        </div>
+                        <ReactionBar
+                          reactions={msg.reactions}
+                          emojiByCode={emojiByCode}
+                          alignEnd={isAdmin}
+                          onToggle={(emoji) => handleToggleReaction(msg, emoji)}
+                        />
+                        <div className={`flex items-center gap-0.5 mt-1 ${isAdmin ? 'justify-end' : 'justify-start'}`}>
+                          <span className="text-xs text-gray-500">{formatTime(msg.created_at, tz)}</span>
+                          {isAdmin && <MessageStatus status={msg.delivery_status} />}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMessage(msg.id)}
+                          disabled={deleteMutation.isPending}
+                          aria-label="Удалить сообщение"
+                          title="Удалить сообщение"
+                          className="absolute -top-2 -right-2 z-10 rounded-full border border-gray-200 bg-white p-1 text-gray-400 opacity-0 shadow-sm transition-opacity hover:border-red-200 hover:text-red-600 group-hover:opacity-100 disabled:cursor-not-allowed"
+                        >
+                          {deleteMutation.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+                <div ref={messagesEndRef} />
+              </div>
+              {searchOpen && activeRoomId ? (
+                <ChatSearchPanel
+                  roomId={activeRoomId}
+                  scope="admin"
+                  timezone={tz}
+                  onClose={() => setSearchOpen(false)}
+                  onJump={handleSearchJump}
+                />
+              ) : null}
             </div>
 
             <div className="bg-white border-t border-gray-200 p-4">

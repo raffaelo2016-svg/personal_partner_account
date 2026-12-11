@@ -8,9 +8,14 @@ export const MOSCOW_TIME_ZONE = 'Europe/Moscow';
 // время браузера, поэтому последующий toLocaleString(timeZone: ...)
 // даёт сдвиг на (local − UTC). Принудительно дочитываем такую строку
 // как UTC, добавляя 'Z', если TZ-маркера нет.
-function parseIso(isoString: string): Date {
+/** Разбор даты из API: строка без часового пояса считается UTC. */
+export function parseApiDate(isoString: string): Date {
   const hasTz = /[zZ]|[+-]\d{2}:?\d{2}$/.test(isoString);
   return new Date(hasTz ? isoString : isoString + 'Z');
+}
+
+function parseIso(isoString: string): Date {
+  return parseApiDate(isoString);
 }
 
 export function formatDate(isoString: string, tz: string = MOSCOW_TIME_ZONE): string {

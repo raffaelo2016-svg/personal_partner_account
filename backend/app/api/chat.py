@@ -24,6 +24,7 @@ from app.services.chat_service import (
     get_total_unread_for_partner,
     list_rooms,
     mark_messages_read,
+    search_messages,
     send_message,
     upload_chat_file,
 )
@@ -99,6 +100,28 @@ async def room_messages(
         await broadcast_messages_read(room_id, exclude_user_id=str(current_user.id))
     await db.commit()
     return msgs
+
+
+@router.get("/rooms/{room_id}/search", response_model=ChatMessageSearchRead)
+async def room_message_search(
+    room_id: str,
+    q: str = Query(..., min_length=2, max_length=100),  # noqa: B008
+    limit: int = Query(30, ge=1, le=100),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+):
+    partner_id = await _get_partner_id_for_user(db, str(current_user.id))
+    # Поиск только читает переписку: отметку «прочитано» и рассылку не трогаем.
+    items, total = await search_messages(
+        db,
+        room_id,
+        query=q,
+        limit=limit,
+        offset=offset,
+        partner_id=partner_id,
+    )
+    return ChatMessageSearchRead(query=q, total=total, items=items)
 
 
 @router.post("/rooms/{room_id}/messages", response_model=ChatMessageRead, status_code=201)

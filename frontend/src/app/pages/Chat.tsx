@@ -1,6 +1,6 @@
 import { renderChatText } from '@/app/utils/chatText';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Send, User, Bot, Loader2, WifiOff, Paperclip, FileText, X, LifeBuoy, Check, Quote } from 'lucide-react';
+import { Send, User, Bot, Loader2, WifiOff, Paperclip, FileText, X, LifeBuoy, Check, Quote, Search } from 'lucide-react';
 import { useInfiniteQuery, useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import {
   fetchChatRooms,
@@ -25,6 +25,9 @@ import { useTextQuote } from '../hooks/useTextQuote';
 import { quoteFromReply, toQuotePayload, type QuotePayload, type QuoteView } from '../utils/quote';
 import { decodeChatText } from '../utils/chatText';
 import { revealQuotedMessage } from '../utils/quoteNavigation';
+import { revealSearchMatch } from '../utils/chatSearchNavigation';
+import { CHAT_SEARCH_JUMP_MAX_PAGES } from '../utils/chatSearch';
+import ChatSearchPanel from '../components/ChatSearchPanel';
 import Avatar from '../components/Avatar';
 import { formatTime } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
@@ -57,6 +60,11 @@ export default function Chat() {
   /** Цитата, к которой надо прокрутить чат. */
   const [pendingQuote, setPendingQuote] = useState<QuoteView | null>(null);
   const quoteAttemptsRef = useRef(0);
+  /** Панель поиска по переписке открыта справа от ленты. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  /** Сообщение из результатов поиска, к которому надо перейти. */
+  const [pendingSearchHit, setPendingSearchHit] = useState<{ messageId: string; term: string } | null>(null);
+  const searchJumpAttemptsRef = useRef(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
@@ -200,11 +208,37 @@ export default function Chat() {
     setPendingQuote(null);
   }, [pendingQuote, cachedMessages, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  // В другой комнате прошлая цитата неактуальна.
+  // Переход из результатов поиска: лента уже загружена не вся, поэтому
+  // подкручиваем историю, пока нужное сообщение не появится в разметке.
+  useEffect(() => {
+    if (!pendingSearchHit) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    if (revealSearchMatch(container, pendingSearchHit.messageId, pendingSearchHit.term)) {
+      setPendingSearchHit(null);
+      return;
+    }
+    if (hasNextPage && !isFetchingNextPage && searchJumpAttemptsRef.current < CHAT_SEARCH_JUMP_MAX_PAGES) {
+      searchJumpAttemptsRef.current += 1;
+      void fetchNextPage();
+      return;
+    }
+    setPendingSearchHit(null);
+  }, [pendingSearchHit, cachedMessages, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const handleSearchJump = useCallback((message: ChatMessageData, query: string) => {
+    searchJumpAttemptsRef.current = 0;
+    setPendingSearchHit({ messageId: message.id, term: query });
+  }, []);
+
+  // В другой комнате прошлые цитата и поиск неактуальны.
   useEffect(() => {
     setQuote(null);
     setPendingQuote(null);
     quoteAttemptsRef.current = 0;
+    setSearchOpen(false);
+    setPendingSearchHit(null);
+    searchJumpAttemptsRef.current = 0;
   }, [activeRoomId]);
 
   const handleEmojiPick = useCallback((token: string) => {
@@ -421,69 +455,94 @@ export default function Chat() {
               <p className="text-xs text-gray-500 mt-0.5">Работает: {activeManager.working_hours}</p>
             )}
           </div>
+          <button
+            type="button"
+            onClick={() => setSearchOpen((value) => !value)}
+            aria-label="Поиск по чату"
+            aria-pressed={searchOpen}
+            title="Поиск по чату"
+            className={`ml-auto inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+              searchOpen
+                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                : 'border-gray-300 text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            <Search className="h-4 w-4" />
+          </button>
         </div>
 
-        <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto p-6 space-y-4">
-          {isFetchingNextPage && <div className="flex justify-center py-2"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>}
-          {messagesLoading && <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>}
-          {!messagesLoading && allMessages.length === 0 && isCurrentRoomActive && (
-            <div className="flex flex-col items-center justify-center h-full text-gray-400">
-              <ActiveIcon className="w-12 h-12 mb-3" /><p className="text-lg font-medium">Начните диалог: {activeConfig.name}</p><p className="text-sm">Напишите ваш первый вопрос</p>
-            </div>
-          )}
-          {allMessages.map((msg) => {
-            const isUser = msg.sender_type === 'user';
-            if (msg.sender_type === 'system') {
+        <div className="flex min-h-0 flex-1">
+          <div ref={scrollContainerRef} onScroll={handleScroll} className="min-w-0 flex-1 overflow-y-auto p-6 space-y-4">
+            {isFetchingNextPage && <div className="flex justify-center py-2"><Loader2 className="w-5 h-5 animate-spin text-gray-400" /></div>}
+            {messagesLoading && <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>}
+            {!messagesLoading && allMessages.length === 0 && isCurrentRoomActive && (
+              <div className="flex flex-col items-center justify-center h-full text-gray-400">
+                <ActiveIcon className="w-12 h-12 mb-3" /><p className="text-lg font-medium">Начните диалог: {activeConfig.name}</p><p className="text-sm">Напишите ваш первый вопрос</p>
+              </div>
+            )}
+            {allMessages.map((msg) => {
+              const isUser = msg.sender_type === 'user';
+              if (msg.sender_type === 'system') {
+                return (
+                  <div key={msg.id} className="flex justify-center px-4">
+                    <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
+                      <Check className="h-3.5 w-3.5 flex-shrink-0" />
+                      <span className="break-words">{renderChatText(msg.text, emojiByCode)}</span>
+                    </div>
+                  </div>
+                );
+              }
+              const quoteInMessage = quoteFromReply(msg.reply);
+              const senderLabel = msg.sender_name?.trim() || (isUser ? 'Партнёр' : activeRoomTitle);
               return (
-                <div key={msg.id} className="flex justify-center px-4">
-                  <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
-                    <Check className="h-3.5 w-3.5 flex-shrink-0" />
-                    <span className="break-words">{renderChatText(msg.text, emojiByCode)}</span>
+                <div
+                  key={msg.id}
+                  data-chat-message={msg.id}
+                  data-chat-message-author={senderLabel}
+                  className={`flex items-start gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}
+                >
+                  {!isUser && (
+                    <Avatar
+                      src={msg.sender_avatar_url}
+                      name={msg.sender_name}
+                      fallbackText={activeRoom?.type === 'admin' ? manager?.full_name : activeConfig.name}
+                      size="sm"
+                      className="mt-1"
+                    />
+                  )}
+                  <div className="max-w-md">
+                    <div translate="no" className={`rounded-2xl px-4 py-3 ${isUser ? 'bg-blue-600 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>
+                      {quoteInMessage ? (
+                        <ChatQuoteBlock quote={quoteInMessage} own={isUser} onNavigate={setPendingQuote} />
+                      ) : null}
+                      {msg.text ? <p data-chat-message-text>{renderChatText(msg.text, emojiByCode)}</p> : null}
+                      {renderAttachment(msg, isUser, senderLabel)}
+                    </div>
+                    <ReactionBar
+                      reactions={msg.reactions}
+                      emojiByCode={emojiByCode}
+                      alignEnd={isUser}
+                      onToggle={(emoji) => handleToggleReaction(msg, emoji)}
+                    />
+                    <div className={`flex items-center gap-0.5 mt-1 ${isUser ? 'justify-end' : 'justify-start'}`}>
+                      <span className="text-xs text-gray-500">{formatTime(msg.created_at, tz)}</span>
+                      {isUser && <MessageStatus status={msg.delivery_status} />}
+                    </div>
                   </div>
                 </div>
               );
-            }
-            const quoteInMessage = quoteFromReply(msg.reply);
-            const senderLabel = msg.sender_name?.trim() || (isUser ? 'Партнёр' : activeRoomTitle);
-            return (
-              <div
-                key={msg.id}
-                data-chat-message={msg.id}
-                data-chat-message-author={senderLabel}
-                className={`flex items-start gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}
-              >
-                {!isUser && (
-                  <Avatar
-                    src={msg.sender_avatar_url}
-                    name={msg.sender_name}
-                    fallbackText={activeRoom?.type === 'admin' ? manager?.full_name : activeConfig.name}
-                    size="sm"
-                    className="mt-1"
-                  />
-                )}
-                <div className="max-w-md">
-                  <div translate="no" className={`rounded-2xl px-4 py-3 ${isUser ? 'bg-blue-600 text-white' : 'bg-white border border-gray-200 text-gray-900'}`}>
-                    {quoteInMessage ? (
-                      <ChatQuoteBlock quote={quoteInMessage} own={isUser} onNavigate={setPendingQuote} />
-                    ) : null}
-                    {msg.text ? <p data-chat-message-text>{renderChatText(msg.text, emojiByCode)}</p> : null}
-                    {renderAttachment(msg, isUser, senderLabel)}
-                  </div>
-                  <ReactionBar
-                    reactions={msg.reactions}
-                    emojiByCode={emojiByCode}
-                    alignEnd={isUser}
-                    onToggle={(emoji) => handleToggleReaction(msg, emoji)}
-                  />
-                  <div className={`flex items-center gap-0.5 mt-1 ${isUser ? 'justify-end' : 'justify-start'}`}>
-                    <span className="text-xs text-gray-500">{formatTime(msg.created_at, tz)}</span>
-                    {isUser && <MessageStatus status={msg.delivery_status} />}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-          <div ref={messagesEndRef} />
+            })}
+            <div ref={messagesEndRef} />
+          </div>
+          {searchOpen && activeRoomId ? (
+            <ChatSearchPanel
+              roomId={activeRoomId}
+              scope="partner"
+              timezone={tz}
+              onClose={() => setSearchOpen(false)}
+              onJump={handleSearchJump}
+            />
+          ) : null}
         </div>
 
         <div className="bg-white border-t border-gray-200 p-4">
