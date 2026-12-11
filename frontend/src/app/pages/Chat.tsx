@@ -28,6 +28,7 @@ import { revealQuotedMessage } from '../utils/quoteNavigation';
 import { revealSearchMatch } from '../utils/chatSearchNavigation';
 import { CHAT_SEARCH_JUMP_MAX_PAGES } from '../utils/chatSearch';
 import ChatSearchPanel from '../components/ChatSearchPanel';
+import ChatTextInput from '../components/ChatTextInput';
 import Avatar from '../components/Avatar';
 import { formatTime } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
@@ -72,7 +73,7 @@ export default function Chat() {
     if (el) el.scrollTo({ top: el.scrollHeight, behavior });
   }, []);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const messageInputRef = useRef<HTMLInputElement>(null);
+  const messageInputRef = useRef<HTMLTextAreaElement>(null);
   const isInitialLoad = useRef(true);
   const queryClient = useQueryClient();
 
@@ -159,8 +160,7 @@ export default function Chat() {
     setTimeout(() => scrollChatToBottom('smooth'), 100);
   }, [scrollChatToBottom]);
 
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitMessage = () => {
     if ((!inputText.trim() && !selectedFile) || !activeRoomId) return;
     sendMutation.mutate(
       { roomId: activeRoomId, text: inputText, file: selectedFile, reply: toQuotePayload(quote) },
@@ -176,6 +176,11 @@ export default function Chat() {
     setInputText('');
     setQuote(null);
     scrollToBottom();
+  };
+
+  const handleSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitMessage();
   };
 
   const handleStartQuote = useCallback(() => {
@@ -515,7 +520,7 @@ export default function Chat() {
                       {quoteInMessage ? (
                         <ChatQuoteBlock quote={quoteInMessage} own={isUser} onNavigate={setPendingQuote} />
                       ) : null}
-                      {msg.text ? <p data-chat-message-text>{renderChatText(msg.text, emojiByCode)}</p> : null}
+                      {msg.text ? <p data-chat-message-text className="whitespace-pre-wrap break-words">{renderChatText(msg.text, emojiByCode)}</p> : null}
                       {renderAttachment(msg, isUser, senderLabel)}
                     </div>
                     <ReactionBar
@@ -571,7 +576,7 @@ export default function Chat() {
             </div>
           )}
           {fileError && <p className="mb-2 text-xs text-red-600">{fileError}</p>}
-          <form onSubmit={handleSend} className="flex items-center gap-3">
+          <form onSubmit={handleSend} className="flex items-end gap-3">
             <input
               ref={fileInputRef}
               type="file"
@@ -588,8 +593,15 @@ export default function Chat() {
               <Paperclip className="w-5 h-5" />
             </button>
             <EmojiPicker onPick={handleEmojiPick} />
-            <input ref={messageInputRef} type="text" translate="no" value={inputText} onChange={(e) => { setInputText(e.target.value); sendTyping(); }}
-              placeholder="Введите сообщение..." className="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <ChatTextInput
+              inputRef={messageInputRef}
+              value={inputText}
+              onChange={(value) => {
+                setInputText(value);
+                sendTyping();
+              }}
+              onSend={submitMessage}
+            />
             <button type="submit" disabled={sendMutation.isPending}
               className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 disabled:opacity-50">
               {sendMutation.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />} Отправить

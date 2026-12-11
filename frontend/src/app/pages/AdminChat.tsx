@@ -29,6 +29,7 @@ import { revealQuotedMessage } from '../utils/quoteNavigation';
 import { revealSearchMatch } from '../utils/chatSearchNavigation';
 import { CHAT_SEARCH_JUMP_MAX_PAGES } from '../utils/chatSearch';
 import ChatSearchPanel from '../components/ChatSearchPanel';
+import ChatTextInput from '../components/ChatTextInput';
 import { TaskChatList, TaskChatThread } from '../components/TaskChatsPanel';
 import type { TaskChatData } from '../api/tasks';
 import Avatar from '../components/Avatar';
@@ -85,7 +86,7 @@ export default function AdminChat() {
     if (el) el.scrollTo({ top: el.scrollHeight, behavior });
   }, []);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const messageInputRef = useRef<HTMLInputElement>(null);
+  const messageInputRef = useRef<HTMLTextAreaElement>(null);
   const isInitialLoad = useRef(true);
   /** Комнату уже открыли: сервер снял непрочитанные — обновим счётчик в списке. */
   const readRoomRef = useRef<string | null>(null);
@@ -240,8 +241,7 @@ export default function AdminChat() {
     setTimeout(() => scrollChatToBottom('smooth'), 100);
   }, [scrollChatToBottom]);
 
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitMessage = () => {
     if ((!inputText.trim() && !selectedFile) || !activeRoomId) return;
     sendMutation.mutate(
       { roomId: activeRoomId, text: inputText, file: selectedFile, reply: toQuotePayload(quote) },
@@ -257,6 +257,11 @@ export default function AdminChat() {
     setInputText('');
     setQuote(null);
     scrollToBottom();
+  };
+
+  const handleSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitMessage();
   };
 
   const handleStartQuote = useCallback(() => {
@@ -642,7 +647,7 @@ export default function AdminChat() {
                           {quoteInMessage ? (
                             <ChatQuoteBlock quote={quoteInMessage} own={isAdmin} onNavigate={setPendingQuote} />
                           ) : null}
-                          {msg.text ? <p data-chat-message-text>{renderChatText(msg.text, emojiByCode)}</p> : null}
+                          {msg.text ? <p data-chat-message-text className="whitespace-pre-wrap break-words">{renderChatText(msg.text, emojiByCode)}</p> : null}
                           {renderAttachment(msg, isAdmin, senderLabel)}
                         </div>
                         <ReactionBar
@@ -712,7 +717,7 @@ export default function AdminChat() {
                 </div>
               )}
               {fileError && <p className="mb-2 text-xs text-red-600">{fileError}</p>}
-              <form onSubmit={handleSend} className="flex items-center gap-3">
+              <form onSubmit={handleSend} className="flex items-end gap-3">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -729,9 +734,15 @@ export default function AdminChat() {
                   <Paperclip className="w-5 h-5" />
                 </button>
                 <EmojiPicker onPick={handleEmojiPick} />
-                <input ref={messageInputRef} type="text" translate="no" value={inputText} onChange={(e) => { setInputText(e.target.value); sendTyping(); }}
-                  placeholder="Введите сообщение..."
-                  className="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <ChatTextInput
+                inputRef={messageInputRef}
+              value={inputText}
+              onChange={(value) => {
+                setInputText(value);
+                sendTyping();
+              }}
+              onSend={submitMessage}
+            />
                 <button type="submit" disabled={sendMutation.isPending}
                   className="px-6 py-3 bg-slate-700 text-white rounded-lg hover:bg-slate-800 transition-colors flex items-center gap-2 disabled:opacity-50">
                   {sendMutation.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />} Отправить

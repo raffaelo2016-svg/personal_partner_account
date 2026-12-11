@@ -290,3 +290,53 @@ describe('AdminChat: файлы в сообщениях', () => {
     );
   });
 });
+
+describe('AdminChat: ввод сообщения', () => {
+  it('Enter отправляет, Shift+Enter оставляет текст в поле', async () => {
+    chatApi.sendAdminChatMessage.mockResolvedValue({
+      id: 'msg-new',
+      room_id: 'room-a',
+      sender_type: 'admin',
+      text: 'Первая строка',
+      delivery_status: 'sent',
+      bitrix_sync_status: 'not_scheduled',
+      created_at: '2026-01-01T10:00:00Z',
+      reactions: [],
+    });
+    renderChat('/admin/chat');
+
+    expect(await activeRoomHeading()).toHaveTextContent('Альфа');
+    const field = screen.getByLabelText('Сообщение') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'Первая строка' } });
+
+    fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
+    expect(chatApi.sendAdminChatMessage).not.toHaveBeenCalled();
+    expect(field.value).toBe('Первая строка');
+
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() =>
+      expect(chatApi.sendAdminChatMessage).toHaveBeenCalledWith('room-a', 'Первая строка', undefined),
+    );
+    await waitFor(() => expect(field.value).toBe(''));
+  });
+
+  it('показывает переносы строк в отправленном сообщении', async () => {
+    chatApi.fetchAdminChatMessages.mockResolvedValue([
+      {
+        id: 'msg-multi',
+        room_id: 'room-a',
+        sender_type: 'user',
+        text: 'Первая строка\nВторая строка',
+        delivery_status: 'sent',
+        bitrix_sync_status: 'not_scheduled',
+        created_at: '2026-01-01T10:00:00Z',
+        reactions: [],
+      },
+    ]);
+    renderChat('/admin/chat');
+
+    const bubble = await screen.findByText(/Первая строка/);
+    expect(bubble).toHaveClass('whitespace-pre-wrap');
+    expect(bubble.textContent).toBe('Первая строка\nВторая строка');
+  });
+});
