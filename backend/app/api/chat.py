@@ -13,6 +13,7 @@ from app.schemas.chat import (
     ChatMessageReactionsRead,
     ChatMessageRead,
     ChatMessageReplyCreate,
+    ChatMessageSearchRead,
     ChatReactionToggle,
     ChatRoomRead,
 )

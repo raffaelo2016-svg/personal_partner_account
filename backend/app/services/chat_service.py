@@ -862,9 +862,7 @@ async def search_messages(
             ChatMessage.attachment_filename.ilike(pattern, escape=_LIKE_ESCAPE),
         ),
     )
-    total = (
-        await session.execute(select(func.count()).select_from(ChatMessage).where(condition))
-    ).scalar_one()
+    total = (await session.execute(select(func.count()).select_from(ChatMessage).where(condition))).scalar_one()
     rows = (
         (
             await session.execute(
