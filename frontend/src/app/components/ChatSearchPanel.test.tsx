@@ -54,6 +54,7 @@ function typeQuery(value: string) {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 describe('ChatSearchPanel', () => {
@@ -66,6 +67,7 @@ describe('ChatSearchPanel', () => {
   });
 
   it('ищет по вводу, показывает count и подсвечивает совпадение', async () => {
+    vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
     chatApi.searchChatMessages.mockResolvedValue({
       query: 'рек',
       total: 2,
