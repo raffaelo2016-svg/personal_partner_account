@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import {
+  Handshake,
   LayoutDashboard,
   Users,
   UserPlus,
@@ -16,7 +17,7 @@ import {
   Menu,
   X,
 } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import logo from '@/assets/logo-color.svg';
 import SocialLinks from '../components/SocialLinks';
 import NotificationBell from '../components/NotificationBell';
@@ -59,6 +60,7 @@ export default function Layout() {
     { name: 'Финансы', href: '/dashboard/finance/court-fees', icon: Wallet, color: 'text-emerald-600', bgColor: 'bg-emerald-50' },
     { name: 'Чат', href: '/dashboard/chat', icon: MessageSquare, color: 'text-teal-600', bgColor: 'bg-teal-50', badge: chatUnreadCount },
     { name: 'Новости', href: '/dashboard/news', icon: Newspaper, color: 'text-blue-600', bgColor: 'bg-blue-50', badge: newsUnreadCount },
+    { name: 'Агентская программа', href: '/dashboard/agent-program', icon: Handshake, color: 'text-blue-700', bgColor: 'bg-blue-50' },
     { name: 'Обучение', href: '/dashboard/training', icon: GraduationCap, color: 'text-indigo-600', bgColor: 'bg-indigo-50' },
     { name: 'Профиль', href: '/dashboard/profile', icon: UserCircle, color: 'text-slate-600', bgColor: 'bg-slate-100' },
     { name: 'Настройки', href: '/dashboard/settings', icon: Settings, color: 'text-gray-600', bgColor: 'bg-gray-100' },
@@ -69,7 +71,9 @@ export default function Layout() {
     return location.pathname.startsWith(href);
   };
 
+  const cache = useQueryClient();
   const handleLogout = () => {
+    cache.clear();
     logout();
     navigate('/login');
   };

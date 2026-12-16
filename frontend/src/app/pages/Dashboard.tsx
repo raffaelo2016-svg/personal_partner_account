@@ -8,6 +8,7 @@ import { useTimezone } from '@/app/contexts/TimezoneContext';
 import { SkeletonCard } from '../components/ui/skeleton';
 import OverdueDebtAlert from '../components/OverdueDebtAlert';
 import { PromotionIncentiveBanner } from '../components/PromotionIncentiveBanner';
+import { AgentBanner } from '../components/AgentProgram';
 import NewsPreview from '../components/NewsPreview';
 import SroDetailsCard from '../components/SroDetailsCard';
 import { formatTaskDeadline, taskDeadlineTimestamp } from '../utils/taskDeadline';
@@ -101,6 +102,7 @@ export default function Dashboard() {
         </Link>
       </section>
 
+      <AgentBanner />
       <NewsPreview />
 
       {isLoading && (

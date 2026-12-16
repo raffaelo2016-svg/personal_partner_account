@@ -53,7 +53,7 @@ export const router = createBrowserRouter([
     children: [
       {
         element: (
-          <RoleGuard allowedRoles={['agent']}>
+          <RoleGuard allowedRoles={['agent', 'partner']}>
             <AgentLayout />
           </RoleGuard>
         ),
@@ -86,6 +86,7 @@ export const router = createBrowserRouter([
           { path: 'clients/:id/documents', lazy: lazyPage(() => import('./pages/ClientDocuments')) },
           { path: 'clients/:id/progress', lazy: lazyPage(() => import('./pages/ClientProgress')) },
           { path: 'chat', lazy: lazyPage(() => import('./pages/Chat')) },
+          { path: 'agent-program', lazy: async () => ({ Component: (await import('./components/AgentProgram')).AgentEntry }) },
           { path: 'news', lazy: lazyPage(() => import('./pages/News')) },
           { path: 'news/:id', lazy: lazyPage(() => import('./pages/NewsDetail')) },
           { path: 'tasks', lazy: lazyPage(() => import('./pages/TasksList')) },

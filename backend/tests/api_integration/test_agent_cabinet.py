@@ -7,10 +7,12 @@ from app.config import settings
 from app.core.security import hash_password
 from app.models.agent import Agent, AgentAccrual, AgentPayoutRequest
 from app.models.client import Client
+from app.models.news import NewsPost
 from app.models.notification import Notification
 from app.models.partner import Partner
 from app.models.user import User
 from app.services import agent_service
+from app.services.agent_campaign import NEWS_ID
 from app.services.status_machine import change_status
 
 PASSWORD = "Password1234"
@@ -131,7 +133,8 @@ async def test_partner_registration_by_referral_code_links_agent(client, db_sess
 
 
 @pytest.mark.asyncio
-async def test_accrual_on_procedure_started_once(client, db_session):
+@pytest.mark.parametrize("entry", ["restructuring", "realization"])
+async def test_accrual_on_procedure_started_once(client, db_session, entry):
     reg = await _register_agent(client)
     agent = (await db_session.execute(select(Agent))).scalar_one()
     admin = await _make_admin(db_session)
@@ -146,7 +149,7 @@ async def test_accrual_on_procedure_started_once(client, db_session):
     db_session.add(client_row)
     await db_session.commit()
 
-    await change_status(db_session, str(client_row.id), "creditors_plans_approved", user_id=str(admin.id))
+    await change_status(db_session, str(client_row.id), entry, user_id=str(admin.id))
     await db_session.commit()
 
     accruals = (await db_session.execute(select(AgentAccrual))).scalars().all()
@@ -154,6 +157,7 @@ async def test_accrual_on_procedure_started_once(client, db_session):
     assert accruals[0].amount == 100000
     assert accruals[0].status == "accrued"
 
+    await change_status(db_session, str(client_row.id), "realization", user_id=str(admin.id))
     # повторное событие не создаёт второе начисление
     await agent_service.accrue_for_client(db_session, client_row)
     await db_session.commit()
@@ -169,18 +173,11 @@ async def test_accrual_on_procedure_started_once(client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_accrual_works_with_legacy_env_status(client, db_session, monkeypatch):
-    """AGENT_ACCRUAL_STATUS=restructuring теперь указывает на статус «Реструктуризация».
-
-    Код снова стал настоящим статусом (03.12.2026), поэтому начисление срабатывает
-    на введении процедуры, а не на «Выполнении плана РД».
-    """
+async def test_creditor_meeting_does_not_trigger_accrual(client, db_session):
     await _register_agent(client)
     agent = (await db_session.execute(select(Agent))).scalar_one()
     admin = await _make_admin(db_session)
     partner = await _make_partner(db_session, agent_code=agent.code)
-
-    monkeypatch.setattr(settings, "AGENT_ACCRUAL_STATUS", "restructuring")
 
     client_row = Client(
         partner_id=partner.id,
@@ -191,11 +188,11 @@ async def test_accrual_works_with_legacy_env_status(client, db_session, monkeypa
     db_session.add(client_row)
     await db_session.commit()
 
-    await change_status(db_session, str(client_row.id), "restructuring", user_id=str(admin.id))
+    await change_status(db_session, str(client_row.id), "creditors_plans_approved", user_id=str(admin.id))
     await db_session.commit()
 
     accruals = (await db_session.execute(select(AgentAccrual))).scalars().all()
-    assert len(accruals) == 1
+    assert len(accruals) == 0
 
 
 @pytest.mark.asyncio
@@ -463,3 +460,93 @@ async def test_admin_corrects_accrual_with_reason(client, db_session):
     )
     assert audit.status_code == 200
     assert audit.json()["total"] >= 2
+
+
+@pytest.mark.asyncio
+async def test_partner_joins_without_losing_access(client, db_session):
+    partner = await _make_partner(db_session)
+    headers = await _login(client, "partner@test.ru")
+    url = "/api/v1/agent/program"
+    assert (await client.get("/api/v1/agent/me", headers=headers)).status_code == 404
+    first = await client.post(f"{url}/join", headers=headers)
+    assert first.status_code == 200, first.text
+    second = await client.post(f"{url}/join", headers=headers)
+    assert second.json() == first.json()
+    assert first.json()["referral_link"].endswith(first.json()["code"])
+    agent = (await db_session.scalars(select(Agent))).one()
+    assert agent.user_id == partner.user_id
+    assert agent.user.role == "partner"
+    assert partner.agent_id is None
+    assert (await client.get("/api/v1/news", headers=headers)).status_code == 200
+    assert (await client.get("/api/v1/agent/me", headers=headers)).json()["profile"] == first.json()
+    assert await agent_service.link_partner_by_code(db_session, partner, agent.code) is None
+    admin = await _make_admin(db_session)
+    await agent_service.set_agent_status(db_session, agent, active=False, actor=admin)
+    await db_session.commit()
+    assert (await client.get("/api/v1/news", headers=headers)).status_code == 200
+    assert (await client.get("/api/v1/agent/me", headers=headers)).status_code == 403
+    assert (await client.post(f"{url}/join", headers=headers)).status_code == 403
+    assert (await client.get(url, headers=headers)).json()["status"] == "blocked"
+
+
+@pytest.mark.asyncio
+async def test_partner_banner_only_while_published_and_per_account(client, db_session):
+    author = await _make_admin(db_session)
+    await _make_partner(db_session)
+    await _make_partner(db_session, email="next@test.ru")
+    admin = await _login(client, "root@test.ru")
+    first = await _login(client, "partner@test.ru")
+    second = await _login(client, "next@test.ru")
+    url = "/api/v1/agent/program"
+    assert (await client.post(f"{url}/join", headers=admin)).status_code == 403
+    db_session.add(NewsPost(id=NEWS_ID, author_id=author.id, title="Запуск", body="Тест"))
+    await db_session.commit()
+    assert not (await client.get(url, headers=first)).json()["show_banner"]
+    news = f"/api/v1/admin/news/{NEWS_ID}"
+    assert (await client.post(f"{news}/publish", headers=admin)).status_code == 200
+    state = (await client.get(url, headers=first)).json()
+    assert state["show_banner"] and state["news_id"] == str(NEWS_ID)
+    assert (await client.put(f"{url}/dismiss", headers=first)).status_code == 204
+    assert not (await client.get(url, headers=await _login(client, "partner@test.ru"))).json()["show_banner"]
+    assert (await client.get(url, headers=second)).json()["show_banner"]
+    assert (await client.post(f"{news}/archive", headers=admin)).status_code == 200
+    assert not (await client.get(url, headers=second)).json()["show_banner"]
+
+
+@pytest.mark.asyncio
+async def test_agent_mailing_is_scoped_and_deduplicated(client, db_session, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.models.settings import NotificationPreference
+    from app.services import agent_campaign
+
+    send = AsyncMock()
+    monkeypatch.setattr(agent_campaign, "send_one", send)
+    monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test.ru")
+    monkeypatch.setattr(settings, "SMTP_FROM_EMAIL", "service@test.ru")
+    author = await _make_admin(db_session)
+    await _make_partner(db_session)
+    opted_out = await _make_partner(db_session, email="disabled@test.ru")
+    await _make_partner(db_session, email="temp@no-login.invalid")
+    blocked = await _make_partner(db_session, email="blocked@test.ru")
+    blocked.status = "blocked"
+    db_session.add(NotificationPreference(user_id=opted_out.user_id, email_notifications=False))
+    db_session.add(NewsPost(id=NEWS_ID, author_id=author.id, title="Запуск", body="Тест"))
+    await db_session.commit()
+    admin = await _login(client, "root@test.ru")
+    partner = await _login(client, "partner@test.ru")
+    url = "/api/v1/admin/news/agent-program/mail"
+    assert (await client.post(url, headers=admin)).status_code == 409
+    assert (await client.post(url, headers=partner)).status_code == 403
+    assert (await client.post(f"/api/v1/admin/news/{NEWS_ID}/publish", headers=admin)).status_code == 200
+    send.assert_not_called()
+    assert (await client.get(url, headers=admin)).json()["pending"] == 1
+    for _ in range(2):
+        result = await client.post(url, headers=admin)
+        assert result.status_code == 200, result.text
+        assert result.json()["accepted"] == 1
+        assert result.json()["pending"] == 0
+    send.assert_awaited_once()
+    assert send.await_args.args[0] == "partner@test.ru"
+    text, html = agent_campaign.message_content()
+    assert str(NEWS_ID) in text and str(NEWS_ID) in html

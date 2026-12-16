@@ -1,3 +1,4 @@
+import { JoinAgent } from '../components/AgentProgram';
 import { useEffect, useRef } from 'react';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -48,6 +49,7 @@ export default function NewsDetail() {
             <img src={post.image_url} alt={`Обложка новости «${post.title}»`} className="mt-6 w-full aspect-video rounded-xl object-cover" />
           )}
           <div className="mt-8 text-gray-700 leading-relaxed whitespace-pre-wrap break-words">{post.body}</div>
+          {post.agent_program && <div className="mt-8"><JoinAgent /></div>}
           {post.requires_acknowledgement && (
             <div className="mt-10 pt-6 border-t border-gray-100">
               {post.acknowledged_at ? (

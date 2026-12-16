@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Navigate, Outlet } from 'react-router';
+import { Navigate, Outlet, useLocation } from 'react-router';
 import { useAuthStore, useHasHydrated, hasActiveSessionFlag } from '@/app/store/authStore';
 import { refreshApi, getMeApi } from '@/app/api/auth';
 
@@ -14,6 +14,7 @@ function Spinner() {
 }
 
 export default function AuthGuard() {
+  const location = useLocation();
   const hydrated = useHasHydrated();
   const accessToken = useAuthStore((s) => s.accessToken);
   const user = useAuthStore((s) => s.user);
@@ -74,7 +75,8 @@ export default function AuthGuard() {
   }
 
   if (!accessToken || !user) {
-    return <Navigate to="/login" replace />;
+    const next = /^\/dashboard\/news\/[a-f\d-]{36}$/.test(location.pathname) ? location.pathname : null;
+    return <Navigate to="/login" replace state={next ? { newsPath: next } : null} />;
   }
 
   return <Outlet />;

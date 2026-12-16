@@ -33,3 +33,13 @@ class NewsReceipt(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     read_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     acknowledged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+
+class AgentCampaignDelivery(Base, TimestampMixin):
+    """Однократная отправка анонса. Отдельно от статуса прочтения новости."""
+
+    __tablename__ = "agent_campaign_deliveries"
+
+    address_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), unique=True)
+    status: Mapped[str] = mapped_column(String(16))

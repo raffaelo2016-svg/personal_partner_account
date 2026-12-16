@@ -23,11 +23,11 @@ function failure(code: string, status: number) {
   return { response: { status, data: { detail: { code } } } };
 }
 
-function renderPage() {
+function renderPage(newsPath?: string) {
   const router = createMemoryRouter([
     { path: '/login', element: <Login /> },
     { path: '*', element: <div /> },
-  ], { initialEntries: ['/login'] });
+  ], { initialEntries: [{ pathname: '/login', state: { newsPath } }] });
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false, gcTime: 0 } } });
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   return router;
@@ -101,6 +101,14 @@ describe('Единый вход в кабинет', () => {
     fireEvent.click(dialog.getByRole('link', { name: 'Забыли пароль?' }));
     await waitFor(() => expect(router.state.location).toMatchObject({ pathname: '/forgot-password', state: { email } }));
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it('после входа по ссылке из письма возвращает партнёра к новости', async () => {
+    const news = '/dashboard/news/3a0a9061-e56a-4d62-98e0-33d25d35894a';
+    const router = renderPage(news);
+    post.mockResolvedValueOnce(success('partner'));
+    fireEvent.click(fillLogin().submit);
+    await waitFor(() => expect(router.state.location.pathname).toBe(news));
   });
 
   it.each([

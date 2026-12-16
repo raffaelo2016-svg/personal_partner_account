@@ -102,7 +102,7 @@ async def link_partner_by_code(session: AsyncSession, partner: Partner, code: st
     if not code:
         return None
     agent = await get_agent_by_code(session, code)
-    if agent is None or agent.status != "active":
+    if agent is None or agent.status != "active" or agent.user_id == partner.user_id:
         logger.warning("agent_code_invalid", code=code)
         return None
     partner.agent_id = agent.id
@@ -129,6 +129,8 @@ async def bind_partner_admin(
     force: bool = False,
 ) -> Partner:
     """Исправление привязки супер-админом — только с причиной."""
+    if agent and agent.user_id == partner.user_id:
+        _fail("SELF_REFERRAL", "Нельзя закрепить партнёра за собственным агентским профилем")
     if partner.agent_id is not None and not force:
         _fail("PARTNER_ALREADY_LINKED", "Партнёр уже закреплён за агентом", status.HTTP_409_CONFLICT)
     if not reason.strip():
@@ -476,7 +478,8 @@ async def set_agent_status(
     session: AsyncSession, agent: Agent, *, active: bool, actor: User, reason: str | None = None
 ) -> Agent:
     agent.status = "active" if active else "blocked"
-    agent.user.is_active = active
+    if agent.user.role == "agent":
+        agent.user.is_active = active
     await session.flush()
     audit_log(
         action="agent_status_changed",

@@ -10,6 +10,8 @@ from app.core.dependencies import require_role
 from app.database import get_db
 from app.models.agent import Agent, AgentAccrual
 from app.models.client import Client
+from app.models.news import NewsPost
+from app.models.partner import Partner
 from app.models.user import User
 from app.schemas.agent import (
     AgentAccrualRead,
@@ -21,22 +23,85 @@ from app.schemas.agent import (
     RequisitesUpdate,
 )
 from app.services import agent_service
+from app.services.agent_campaign import NEWS_ID
 
 logger = structlog.get_logger()
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
 
+async def _active_partner(db: AsyncSession, user: User, *, lock: bool = False) -> Partner:
+    query = select(Partner).where(Partner.user_id == user.id, Partner.deleted_at.is_(None), Partner.status == "active")
+    if lock:
+        query = query.with_for_update(of=Partner)
+    partner = await db.scalar(query)
+    if partner is None:
+        raise HTTPException(403, "Нет доступа к программе")
+    return partner
+
+
+@router.get("/program")
+async def partner_program(
+    user: User = Depends(require_role("partner")),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    partner = await _active_partner(db, user)
+    agent = await agent_service.get_agent_by_user(db, user.id)
+    news = await db.get(NewsPost, NEWS_ID)
+    published = news is not None and news.status == "published"
+    return {
+        "status": agent.status if agent else "new",
+        "news_id": str(NEWS_ID) if published else None,
+        "show_banner": published and not agent and not partner.agent_banner_hidden,
+    }
+
+
+@router.put("/program/dismiss", status_code=204)
+async def dismiss_agent_banner(
+    user: User = Depends(require_role("partner")),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    partner = await _active_partner(db, user)
+    partner.agent_banner_hidden = True
+    await db.commit()
+
+
+@router.post("/program/join", response_model=AgentProfile)
+async def join_agent_program(
+    user: User = Depends(require_role("partner")),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+):
+    # Serialize double clicks and concurrent requests from different devices.
+    partner = await _active_partner(db, user, lock=True)
+    agent = await agent_service.get_agent_by_user(db, user.id)
+    if agent is None:
+        agent = await agent_service.create_agent_profile(
+            db,
+            user,
+            full_name=user.full_name or partner.director_name or partner.company_name,
+            phone=user.phone or partner.phone,
+            company_name=partner.company_name,
+        )
+    if agent.status != "active":
+        raise HTTPException(403, "Доступ к агентской программе приостановлен")
+    await db.commit()
+    return _profile(agent)
+
+
 async def get_current_agent(
-    user: User = Depends(require_role("agent")),  # noqa: B008
+    user: User = Depends(require_role("agent", "partner")),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> Agent:
+    if user.role == "partner":
+        await _active_partner(db, user)
     agent = await agent_service.get_agent_by_user(db, user.id)
     if agent is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "AGENT_NOT_FOUND", "message": "Профиль агента не найден"},
         )
+    if agent.status != "active":
+        raise HTTPException(403, "Доступ к агентской программе приостановлен")
     return agent
 
 

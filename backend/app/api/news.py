@@ -18,6 +18,7 @@ from app.database import get_db
 from app.models.news import NewsPost, NewsReceipt
 from app.models.notification import Notification
 from app.models.user import User
+from app.services.agent_campaign import NEWS_ID
 from app.services.s3_service import delete_file_async, download_file_async, get_presigned_url, upload_file_async
 from app.validation.files import file_extension, has_valid_signature
 
@@ -79,6 +80,7 @@ def serialize(post: NewsPost, receipt: NewsReceipt | None = None) -> dict:
         "title": post.title,
         "body": post.body,
         "image_url": cover_url(post),
+        "agent_program": post.id == NEWS_ID,
         "category": post.category,
         "important": post.important,
         "pinned": post.pinned,
@@ -319,6 +321,8 @@ async def publish_news(
     if not post or post.status == "archived":
         raise HTTPException(404, "News not found")
     if post.status != "published":
+        if post.id == NEWS_ID and settings.AGENT_ACCRUAL_RATE != 100_000:
+            raise HTTPException(409, "Ставка в настройках отличается от указанной в новости")
         post.status = "published"
         post.published_at = datetime.now(UTC)
         partner_ids = (await db.scalars(select(User.id).where(User.role == "partner", User.is_active.is_(True)))).all()
@@ -373,3 +377,23 @@ async def news_stats(
         .where(NewsReceipt.post_id == post_id, NewsReceipt.acknowledged_at.is_not(None))
     )
     return {"total": total or 0, "read": read or 0, "acknowledged": acknowledged or 0}
+
+
+@admin_router.get("/agent-program/mail")
+async def agent_mail_summary(
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    _user: User = Depends(require_role("super_admin")),  # noqa: B008
+):
+    from app.services.agent_campaign import audience
+
+    return (await audience(db))[1]
+
+
+@admin_router.post("/agent-program/mail")
+async def send_agent_mail(
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    user: User = Depends(require_role("super_admin")),  # noqa: B008
+):
+    from app.services.agent_campaign import deliver_next
+
+    return await deliver_next(db, user)

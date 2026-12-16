@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router';
+import { Navigate, Link, NavLink, Outlet, useNavigate } from 'react-router';
 import {
   Banknote,
   Building2,
@@ -13,10 +13,11 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import logo from '@/assets/logo-color.svg';
 import { useAuthStore } from '@/app/store/authStore';
 import { getAgentMe } from '@/app/api/agent';
+import { useProgram } from '@/app/components/AgentProgram';
 import NotificationBell from '@/app/components/NotificationBell';
 
 const NAV = [
@@ -30,12 +31,24 @@ const NAV = [
 ];
 
 export default function AgentLayout() {
+  const partner = useAuthStore(s => s.user?.role === 'partner');
+  const { data, isError } = useProgram();
+  if (partner) {
+    if (isError || (data && data.status !== 'active')) return <Navigate replace to="/dashboard/agent-program" />;
+    if (!data) return <p role="status">Загружаем кабинет…</p>;
+  }
+  return <AgentWorkspace partner={partner} />;
+}
+
+function AgentWorkspace({ partner }: { partner: boolean }) {
   const navigate = useNavigate();
   const logout = useAuthStore((s) => s.logout);
   const [open, setOpen] = useState(false);
   const { data: me } = useQuery({ queryKey: ['agent', 'me'], queryFn: getAgentMe });
 
+  const cache = useQueryClient();
   const handleLogout = () => {
+    cache.clear();
     logout();
     navigate('/login');
   };
@@ -114,6 +127,7 @@ export default function AgentLayout() {
             <Menu className="w-5 h-5 text-gray-600" />
           </button>
           <img src={logo} alt="ЮРИТЕХ" className="h-8 lg:hidden" />
+          {partner && <Link className="text-sm font-semibold text-blue-700 hover:underline" to="/dashboard">← Кабинет партнёра</Link>}
           <div className="ml-auto">
             <NotificationBell />
           </div>

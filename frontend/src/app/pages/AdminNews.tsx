@@ -1,3 +1,4 @@
+import AgentMailing from '../components/AgentMailing';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Newspaper, Plus } from 'lucide-react';
@@ -187,6 +188,7 @@ export default function AdminNews() {
                 {post.status !== 'archived' && <button type="button" disabled={archive.isPending} onClick={() => { if (window.confirm('Убрать новость из ленты партнёров?')) archive.mutate(post.id); }} className="border border-red-200 text-red-700 rounded-lg px-3 py-2 disabled:opacity-50">В архив</button>}
               </div>
             </div>
+            {post.agent_program && post.status === 'published' && <AgentMailing />}
             {statsId === post.id && stats && <p className="mt-4 pt-4 border-t border-gray-100 text-sm text-gray-600">Партнёров: {stats.total} · Прочитали: {stats.read} · Подтвердили: {stats.acknowledged}</p>}
           </article>
         ))}

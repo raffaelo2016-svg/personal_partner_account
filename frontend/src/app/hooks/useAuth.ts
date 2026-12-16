@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import {
   forgotPasswordApi,
   getMeApi,
@@ -12,6 +12,7 @@ import {
 import { useAuthStore } from '@/app/store/authStore';
 
 export function useLogin() {
+  const { state } = useLocation();
   const login = useAuthStore((s) => s.login);
   const navigate = useNavigate();
 
@@ -30,7 +31,10 @@ export function useLogin() {
       const isAdmin = data.user.role === 'admin' || data.user.role === 'super_admin';
       const target =
         data.user.role === 'agent' ? '/agent' : isAdmin ? '/admin' : '/dashboard';
-      navigate(target);
+      const newsPath = state?.newsPath;
+      const toNews = data.user.role === 'partner' && typeof newsPath === 'string'
+        && /^\/dashboard\/news\/[a-f\d-]{36}$/.test(newsPath);
+      navigate(toNews ? newsPath : target);
     },
   });
 }

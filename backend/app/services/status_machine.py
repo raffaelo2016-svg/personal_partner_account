@@ -2,10 +2,10 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.core.exceptions import BadRequest, NotFound
 from app.models.client import Client
 from app.models.client_status_log import ClientStatusLog
+from app.models.enums import ClientStatus
 from app.services.audit import audit_log
 from app.services.status_catalog import (
     STAGE_ORDER,
@@ -103,9 +103,7 @@ async def change_status(
         await _close_client_tasks(session, client, user_id=user_id)
 
     # Введение клиента в процедуру даёт агенту начисление (одно дело — одно начисление).
-    # Сравниваем через нормализацию: старое значение из env (restructuring)
-    # должно указывать на новый статус плана.
-    if target == normalize_status(settings.AGENT_ACCRUAL_STATUS):
+    if target != current and target in (ClientStatus.RESTRUCTURING, ClientStatus.REALIZATION):
         from app.services.agent_service import accrue_for_client
 
         await accrue_for_client(session, client)

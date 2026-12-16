@@ -181,3 +181,21 @@ export async function updatePayoutStatus(
   const { data } = await apiClient.patch(`/admin/payouts/${id}`, { status, comment });
   return data;
 }
+
+export interface ProgramState {
+  status: 'new' | 'active' | 'blocked';
+  news_id: string | null;
+  show_banner: boolean;
+}
+
+export async function getProgram(): Promise<ProgramState> {
+  return (await apiClient.get<ProgramState>('/agent/program')).data;
+}
+
+export async function joinProgram(): Promise<AgentProfile> {
+  return (await apiClient.post<AgentProfile>('/agent/program/join')).data;
+}
+
+export async function hideProgramBanner() {
+  await apiClient.put('/agent/program/dismiss');
+}

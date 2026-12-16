@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, SoftDeleteMixin, TimestampMixin
@@ -53,6 +53,8 @@ class Partner(Base, TimestampMixin, SoftDeleteMixin):
     promotion_start_date: Mapped[date | None] = mapped_column(default=None)
     promotion_end_date: Mapped[date | None] = mapped_column(default=None)
     status: Mapped[str] = mapped_column(String(20), default="pending")
+
+    agent_banner_hidden: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     # Агентская программа: партнёр закрепляется за агентом один раз.
     agent_id: Mapped[uuid.UUID | None] = mapped_column(

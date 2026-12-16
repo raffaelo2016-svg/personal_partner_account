@@ -4,6 +4,7 @@ export interface NewsPost {
   id: string;
   title: string;
   body: string;
+  agent_program?: boolean;
   image_url: string | null;
   category: 'announcement' | 'update' | 'instruction';
   important: boolean;
@@ -85,4 +86,20 @@ export async function archiveNews(id: string): Promise<NewsPost> {
 export async function fetchNewsStats(id: string): Promise<{ total: number; read: number; acknowledged: number }> {
   const { data } = await apiClient.get(`/admin/news/${id}/stats`);
   return data;
+}
+
+export interface MailingCounts {
+  pending: number;
+  accepted: number;
+  check: number;
+  skipped: number;
+  configured: boolean;
+}
+
+export async function agentMailSummary() {
+  return (await apiClient.get<MailingCounts>('/admin/news/agent-program/mail')).data;
+}
+
+export async function sendNextAgentMail() {
+  return (await apiClient.post<MailingCounts>('/admin/news/agent-program/mail')).data;
 }
