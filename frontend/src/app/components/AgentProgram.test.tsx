@@ -22,6 +22,14 @@ function open() {
     <Route path="/agent" element={<p>Моя ссылка</p>} />
   </Routes></MemoryRouter></QueryClientProvider>);
 }
+it('показывает оба вознаграждения и учитывает первого клиента в обоих', async () => {
+  open();
+  const dialog = await screen.findByRole('dialog', { name: 'Приглашайте партнёров' });
+  expect(dialog.textContent).toContain('10 000 ₽');
+  expect(dialog.textContent).toContain('разово за партнёра, когда суд введёт процедуру банкротства для его первого клиента');
+  expect(dialog.textContent).toContain('+ 1 000 ₽');
+  expect(dialog.textContent).toContain('за каждого его клиента при введении процедуры банкротства, включая первого');
+});
 it('закрывается без постоянного отказа', async () => {
   open();
   fireEvent.click(await screen.findByLabelText('Закрыть'));

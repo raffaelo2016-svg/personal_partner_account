@@ -86,12 +86,21 @@ export function AgentBanner() {
               clipPath: 'polygon(32% 0,100% 0,100% 100%,0 100%,0 50%,15% 48%,15% 0)',
               maskImage: 'radial-gradient(ellipse 62% 55% at 50% 50%, black 74%, transparent 100%)'}} />
           <button aria-label="Закрыть" disabled={save.isPending} onClick={() => close()} className="absolute right-3 top-3 rounded-full border border-slate-300 bg-white/90 p-2 text-slate-600 hover:bg-white"><X size={20}/></button>
-          <div className="space-y-4 text-slate-950 sm:w-[55%]">
+          <div className="space-y-3 text-slate-950 sm:w-[55%]">
             <p className="pr-8 text-sm font-bold text-blue-900">Агентская программа ЮРИТЕХ®</p>
-            <Dialog.Title className="text-3xl font-bold tracking-tight sm:text-5xl">Приглашайте партнёров</Dialog.Title>
-            <Dialog.Description className="text-base leading-snug sm:text-lg">Станьте агентом и отправьте свою ссылку юристу или юридической компании.</Dialog.Description>
-            <p className="text-6xl font-bold tracking-tight text-blue-700 sm:text-7xl">1 000 ₽</p>
-            <p className="leading-snug sm:text-lg">за каждого клиента приглашённого партнёра при введении процедуры банкротства.</p>
+            <Dialog.Title className="text-3xl font-bold tracking-tight sm:text-4xl">Приглашайте партнёров</Dialog.Title>
+            <Dialog.Description asChild>
+              <div className="space-y-4 leading-snug sm:text-lg">
+                <p>
+                  <strong className="mb-1 block whitespace-nowrap text-5xl tracking-tight text-blue-700 sm:text-6xl">10 000 ₽</strong>
+                  разово за партнёра, когда суд введёт процедуру банкротства для его первого клиента.
+                </p>
+                <p>
+                  <strong className="mb-1 block whitespace-nowrap text-4xl tracking-tight text-blue-700 sm:text-5xl">+ 1 000 ₽</strong>
+                  за каждого его клиента при введении процедуры банкротства, включая первого.
+                </p>
+              </div>
+            </Dialog.Description>
           </div>
         </div>
         <div className="flex flex-col gap-4 border-t border-blue-100 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-10">
