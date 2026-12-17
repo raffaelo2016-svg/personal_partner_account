@@ -11,12 +11,16 @@ function formatDate(value?: string | null) {
 }
 
 export function PromotionIncentiveBanner({ summary }: { summary?: CourtFeeSummary }) {
-  if (!summary?.promotion_active) return null;
+  if (!summary?.free_client_limit) return null;
+
+  const notStarted = !summary.promotion_start_date;
+  if (!summary.promotion_active && !notStarted) return null;
 
   const clientProgress = Math.min(
     100,
     Math.round((summary.free_clients_used / summary.free_client_limit) * 100),
   );
+  const freeClientsRemaining = summary.free_client_limit - summary.free_clients_used;
 
   return (
     <section className="rounded-2xl bg-gradient-to-r from-blue-700 to-blue-500 text-white p-6 shadow-lg shadow-blue-100">
@@ -26,11 +30,15 @@ export function PromotionIncentiveBanner({ summary }: { summary?: CourtFeeSummar
             <Gift className="w-7 h-7" />
           </div>
           <div>
-            <h2 className="text-xl font-semibold">Передайте ещё {summary.free_clients_remaining} клиентов бесплатно</h2>
+            <h2 className="text-xl font-semibold">
+              {notStarted
+                ? `Первые ${summary.free_client_limit} клиентов — без судебных расходов`
+                : `Передайте ещё ${summary.free_clients_remaining} клиентов бесплатно`}
+            </h2>
             <p className="text-sm text-blue-100 mt-1">
-              {summary.promotion_end_date
-                ? `Предложение действует до ${formatDate(summary.promotion_end_date)}. Неиспользованный остаток сгорит.`
-                : 'Без ограничения по сроку — до исчерпания лимита.'}
+              {notStarted
+                ? 'Льготный месяц начнётся с даты добавления первого клиента и продлится один календарный месяц.'
+                : `Предложение действует до ${formatDate(summary.promotion_end_date)}. Неиспользованный остаток сгорит.`}
             </p>
           </div>
         </div>
@@ -46,7 +54,7 @@ export function PromotionIncentiveBanner({ summary }: { summary?: CourtFeeSummar
         <div>
           <div className="flex justify-between text-xs text-blue-100 mb-2">
             <span>Передано бесплатно: {summary.free_clients_used} из {summary.free_client_limit}</span>
-            <span>Осталось: {summary.free_clients_remaining}</span>
+            <span>Осталось: {notStarted ? freeClientsRemaining : summary.free_clients_remaining}</span>
           </div>
           <div
             className="h-2.5 rounded-full bg-white/20 overflow-hidden"
@@ -64,9 +72,9 @@ export function PromotionIncentiveBanner({ summary }: { summary?: CourtFeeSummar
           className="flex items-center gap-2 text-sm font-medium text-white hover:text-blue-100"
         >
           <CalendarClock className="w-4 h-4" />
-          {summary.promotion_end_date
-            ? `${summary.promotion_days_remaining} дней до окончания`
-            : 'Без ограничения по сроку'}
+          {notStarted
+            ? 'Месяц с первого клиента'
+            : `${summary.promotion_days_remaining} дней до окончания`}
         </Link>
       </div>
     </section>

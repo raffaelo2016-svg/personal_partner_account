@@ -2,7 +2,7 @@ import { AlertCircle, Users, TrendingUp, DollarSign, Loader2, Clock, Filter, Gif
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { fetchCourtFees, fetchCourtFeeSummary, payCourtFee } from '../api/finance';
-import { formatDateShort, todayInMoscow } from '@/app/utils/formatDate';
+import { formatDateShort } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import PaymentModal from '../components/PaymentModal';
 import CustomSelect from '../components/ui/CustomSelect';
@@ -32,27 +32,26 @@ function formatPromoDate(value?: string | null) {
 }
 
 function PromotionTimeline({ summary }: { summary: CourtFeeSummary }) {
-  if (!summary.free_client_limit || !summary.promotion_start_date) {
+  if (!summary.free_client_limit) {
     return null;
   }
 
-  const start = parseDateOnly(summary.promotion_start_date);
+  const notStarted = !summary.promotion_start_date;
+  const start = summary.promotion_start_date ? parseDateOnly(summary.promotion_start_date) : null;
   const end = summary.promotion_end_date ? parseDateOnly(summary.promotion_end_date) : null;
-  const today = parseDateOnly(todayInMoscow());
-  const scheduled = today < start;
-  const totalDays = end === null ? 0 : Math.max(1, Math.round((end - start) / 86_400_000));
-  const elapsedDays = end === null ? 0 : Math.max(0, totalDays - summary.promotion_days_remaining);
+  const totalDays = start !== null && end !== null ? Math.max(1, Math.round((end - start) / 86_400_000)) : 0;
+  const elapsedDays = end !== null ? Math.max(0, totalDays - summary.promotion_days_remaining) : 0;
   const timeProgress = totalDays ? Math.min(100, Math.round((elapsedDays / totalDays) * 100)) : 0;
   const clientProgress = Math.min(100, Math.round((summary.free_clients_used / summary.free_client_limit) * 100));
   const exhausted = summary.free_clients_used >= summary.free_client_limit;
-  const endingSoon = summary.promotion_active && end !== null && summary.promotion_days_remaining <= 7;
+  const endingSoon = summary.promotion_active && summary.promotion_days_remaining <= 7;
   const statusLabel = summary.promotion_active
-    ? end === null ? 'Без ограничения по сроку' : `Осталось ${summary.promotion_days_remaining} дн.`
-    : scheduled
-      ? `Начнётся ${formatPromoDate(summary.promotion_start_date)}`
-    : exhausted
-      ? 'Лимит использован'
-      : 'Предложение завершено';
+    ? `Осталось ${summary.promotion_days_remaining} дн.`
+    : notStarted
+      ? 'Срок ещё не начался'
+      : exhausted
+        ? 'Лимит использован'
+        : 'Льготный месяц завершён';
 
   return (
     <section className={`rounded-2xl border p-6 shadow-sm ${
@@ -66,12 +65,10 @@ function PromotionTimeline({ summary }: { summary: CourtFeeSummary }) {
             <Gift className={`w-6 h-6 ${summary.promotion_active ? 'text-white' : 'text-gray-500'}`} />
           </div>
           <div>
-            <h2 className="text-xl font-semibold">
-              {end === null ? 'Бесплатные клиенты' : 'Льготный месяц для новых клиентов'}
-            </h2>
+            <h2 className="text-xl font-semibold">Льготный месяц для новых клиентов</h2>
             <p className={`text-sm mt-1 ${summary.promotion_active ? 'text-blue-100' : 'text-gray-500'}`}>
               Первые {summary.free_client_limit} клиентов без судебных расходов
-              {end === null ? ' без ограничения по сроку' : ` до ${formatPromoDate(summary.promotion_end_date)}`}
+              {end !== null ? ` до ${formatPromoDate(summary.promotion_end_date)}` : ''}
             </p>
           </div>
         </div>
@@ -105,14 +102,27 @@ function PromotionTimeline({ summary }: { summary: CourtFeeSummary }) {
           <p className="text-xs text-gray-500 mt-2">
             {summary.promotion_active
               ? `Можно передать бесплатно ещё: ${summary.free_clients_remaining}`
-              : `Бесплатно передано: ${summary.free_clients_used}`}
+              : notStarted
+                ? 'Месяц начнётся с даты добавления первого клиента'
+                : `Бесплатно передано: ${summary.free_clients_used}`}
           </p>
         </div>
-        <div className={`rounded-xl p-4 ${summary.promotion_active ? 'bg-white text-gray-900' : 'bg-gray-50'}`}>
-          <div className="flex items-center justify-between text-sm mb-2">
-            <span>Время предложения</span>
-            <strong>{end === null ? 'Без ограничения' : `${elapsedDays} из ${totalDays} дней`}</strong>
+        {notStarted ? (
+          <div className={`rounded-xl p-4 ${summary.promotion_active ? 'bg-white text-gray-900' : 'bg-gray-50'}`}>
+            <div className="flex items-center justify-between text-sm mb-2">
+              <span>Время предложения</span>
+              <strong>Начнётся с первого клиента</strong>
+            </div>
+            <p className="text-xs text-gray-500 mt-2">
+              Срок — один календарный месяц с даты его добавления
+            </p>
           </div>
+        ) : (
+          <div className={`rounded-xl p-4 ${summary.promotion_active ? 'bg-white text-gray-900' : 'bg-gray-50'}`}>
+            <div className="flex items-center justify-between text-sm mb-2">
+              <span>Время предложения</span>
+              <strong>{elapsedDays} из {totalDays} дней</strong>
+            </div>
             {end !== null ? (
               <div
                 className="h-2.5 rounded-full bg-gray-200 overflow-hidden"
@@ -125,11 +135,11 @@ function PromotionTimeline({ summary }: { summary: CourtFeeSummary }) {
                 <div className="h-full rounded-full bg-amber-400" style={{ width: `${timeProgress}%` }} />
               </div>
             ) : null}
-          <p className="text-xs text-gray-500 mt-2">
-            С {formatPromoDate(summary.promotion_start_date)}
-            {end === null ? ', до исчерпания лимита' : ` — ${formatPromoDate(summary.promotion_end_date)}`}
-          </p>
-        </div>
+            <p className="text-xs text-gray-500 mt-2">
+              {formatPromoDate(summary.promotion_start_date)} — {formatPromoDate(summary.promotion_end_date)}
+            </p>
+          </div>
+        )}
       </div>
 
       <div className={`mt-5 rounded-xl border p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${
@@ -139,21 +149,29 @@ function PromotionTimeline({ summary }: { summary: CourtFeeSummary }) {
       }`}>
         <div>
           <strong className="text-sm">
-            {summary.promotion_active
-              ? `Можно передать ещё ${summary.free_clients_remaining} клиентов бесплатно`
-              : scheduled
-                ? `Предложение начнётся ${formatPromoDate(summary.promotion_start_date)}`
-              : 'Для новых клиентов действует обычная стоимость'}
+            {notStarted
+              ? 'Льгота начнётся с даты добавления первого клиента'
+              : summary.promotion_active
+                ? `Можно передать ещё ${summary.free_clients_remaining} клиентов бесплатно`
+                : exhausted
+                  ? 'Лимит исчерпан — новые клиенты оплачивают судебные расходы'
+                  : 'Срок льготы истёк — для новых клиентов действует обычная стоимость'}
           </strong>
           <p className={`text-xs mt-1 ${summary.promotion_active ? 'text-blue-100' : 'text-gray-500'}`}>
-            Экономия за период: {(summary.promotion_savings / 100).toLocaleString('ru-RU')} ₽
+            {notStarted
+              ? `Месяц и лимит в ${summary.free_client_limit} клиентов действуют одновременно.`
+              : `Экономия за период: ${(summary.promotion_savings / 100).toLocaleString('ru-RU')} ₽`}
           </p>
         </div>
         <div className="flex items-center gap-2 text-sm font-medium">
           <CalendarDays className="w-4 h-4" />
-          {end === null
-            ? 'Без ограничения по сроку'
-            : `Неиспользованный остаток сгорит ${formatPromoDate(summary.promotion_end_date)}`}
+          {notStarted
+            ? `Лимит — первые ${summary.free_client_limit} клиентов`
+            : summary.promotion_active
+              ? `Неиспользованный остаток сгорит ${formatPromoDate(summary.promotion_end_date)}`
+              : exhausted
+                ? 'Льготный месяц завершён'
+                : 'Неиспользованный остаток сгорел'}
         </div>
       </div>
     </section>
@@ -554,11 +572,12 @@ export default function CourtFees() {
             <li className="flex items-start gap-2">
               <span className="text-blue-600 mt-1">•</span>
               <span>
-                Первые {summary.free_client_limit} клиентов бесплатны с{' '}
-                {formatPromoDate(summary.promotion_start_date)}
-                {summary.promotion_end_date
-                  ? ` по ${formatPromoDate(summary.promotion_end_date)}`
-                  : ' без ограничения по сроку, до исчерпания лимита'}
+                Льгота на первые {summary.free_client_limit} клиентов действует один календарный месяц
+                с даты внесения первого клиента. Она заканчивается, когда истечёт месяц или закончится
+                лимит — что наступит раньше. Неиспользованный остаток после окончания месяца сгорает.
+                {summary.promotion_start_date && summary.promotion_end_date
+                  ? ` Период: ${formatPromoDate(summary.promotion_start_date)} — ${formatPromoDate(summary.promotion_end_date)}.`
+                  : ' Месяц начнётся после внесения первого клиента.'}
               </span>
             </li>
           ) : null}

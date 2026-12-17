@@ -117,7 +117,11 @@ class TestCreatePartner:
         resp = await client.post("/api/v1/admin/partners", json=payload, headers=auth_headers(admin_token))
         assert resp.status_code == 409
 
-    async def test_create_partner_with_one_calendar_month_promotion(self, client: AsyncClient, admin_token: str):
+    async def test_create_partner_with_promotion_waits_for_first_client(
+        self,
+        client: AsyncClient,
+        admin_token: str,
+    ):
         resp = await client.post(
             "/api/v1/admin/partners",
             json={
@@ -129,7 +133,6 @@ class TestCreatePartner:
                 "phone": "+7 (495) 111-22-44",
                 "court_fee_per_client": 1_700_000,
                 "free_client_limit": 10,
-                "promotion_start_date": "2026-09-07",
             },
             headers=auth_headers(admin_token),
         )
@@ -138,13 +141,14 @@ class TestCreatePartner:
         data = resp.json()
         assert data["court_fee_per_client"] == 1_700_000
         assert data["free_client_limit"] == 10
-        assert data["promotion_start_date"] == "2026-09-07"
-        assert data["promotion_end_date"] == "2026-10-07"
+        assert data["promotion_start_date"] is None
+        assert data["promotion_end_date"] is None
 
-    async def test_admin_update_preserves_promotion_without_end_date(self, client: AsyncClient, admin_token: str):
-        from app.models.partner import Partner
-        from tests.conftest import async_session_test
-
+    async def test_admin_update_keeps_pending_promotion_without_client(
+        self,
+        client: AsyncClient,
+        admin_token: str,
+    ):
         created = await client.post(
             "/api/v1/admin/partners",
             json={
@@ -155,24 +159,19 @@ class TestCreatePartner:
                 "inn": "7701234567",
                 "phone": "+7 (495) 111-22-44",
                 "free_client_limit": 10,
-                "promotion_start_date": "2026-09-14",
             },
             headers=auth_headers(admin_token),
         )
         assert created.status_code == 201
         partner_id = created.json()["id"]
 
-        async with async_session_test() as session:
-            partner = await session.get(Partner, partner_id)
-            partner.promotion_end_date = None
-            await session.commit()
-
         updated = await client.put(
             f"/api/v1/admin/partners/{partner_id}",
-            json={"payment_term_days": 12, "promotion_start_date": "2026-09-14"},
+            json={"payment_term_days": 12},
             headers=auth_headers(admin_token),
         )
         assert updated.status_code == 200
+        assert updated.json()["promotion_start_date"] is None
         assert updated.json()["promotion_end_date"] is None
 
 

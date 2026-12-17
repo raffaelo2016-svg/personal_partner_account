@@ -86,7 +86,6 @@ export interface PartnerCreate {
   court_fee_per_client?: number;
   payment_term_days?: number;
   free_client_limit?: number;
-  promotion_start_date?: string | null;
 }
 
 export interface PartnerUpdate {
@@ -103,7 +102,6 @@ export interface PartnerUpdate {
   court_fee_per_client?: number;
   payment_term_days?: number;
   free_client_limit?: number;
-  promotion_start_date?: string | null;
   status?: PartnerStatus;
 }
 

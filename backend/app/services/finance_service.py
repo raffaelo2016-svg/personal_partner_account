@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.core.exceptions import AppException, NotFound
-from app.core.time import moscow_date_bounds_utc, moscow_date_start_utc, moscow_today
+from app.core.time import moscow_date_bounds_utc, moscow_today
 from app.models.client import Client
 from app.models.court_fee import CourtFee
 from app.models.partner import Partner
@@ -20,6 +20,7 @@ from app.schemas.finance import (
 )
 from app.services import yookassa_service
 from app.services.audit import audit_log
+from app.services.promotion_service import add_calendar_month, get_promotion_period, sync_promotion_period
 
 logger = structlog.get_logger()
 
@@ -34,10 +35,6 @@ def calculate_court_fee_due_date(
     reference_date = court_procedure_date or today or moscow_today()
     term_days = 10 if payment_term_days is None else payment_term_days
     return reference_date + timedelta(days=term_days)
-
-
-def _promotion_datetime_bounds(start: date, end: date) -> tuple[datetime, datetime]:
-    return moscow_date_bounds_utc(start, end)
 
 
 def _fee_to_read(
@@ -80,29 +77,27 @@ async def create_court_fee_for_client(
         locked_partner.payment_term_days,
         today=today,
     )
+    promotion_start_date, promotion_end_date = await sync_promotion_period(session, locked_partner)
+    if locked_partner.free_client_limit > 0 and promotion_start_date is None:
+        # This client is the first one: its creation date starts the month.
+        promotion_start_date = today
+        promotion_end_date = add_calendar_month(today)
+        locked_partner.promotion_start_date = promotion_start_date
+        locked_partner.promotion_end_date = promotion_end_date
+
     promotion_active = bool(
         locked_partner.free_client_limit > 0
-        and locked_partner.promotion_start_date
-        and locked_partner.promotion_start_date <= today
-        and (locked_partner.promotion_end_date is None or today <= locked_partner.promotion_end_date)
+        and promotion_start_date is not None
+        and promotion_end_date is not None
+        and promotion_start_date <= today <= promotion_end_date
     )
     free_clients_used = 0
     if promotion_active:
-        assert locked_partner.promotion_start_date is not None
-        promotion_start_at = moscow_date_start_utc(locked_partner.promotion_start_date)
-        promotion_conditions = [CourtFee.created_at >= promotion_start_at]
-        if locked_partner.promotion_end_date is not None:
-            _, promotion_end_at = _promotion_datetime_bounds(
-                locked_partner.promotion_start_date,
-                locked_partner.promotion_end_date,
-            )
-            promotion_conditions.append(CourtFee.created_at < promotion_end_at)
         free_clients_used = (
             await session.execute(
                 select(func.count(CourtFee.id)).where(
                     CourtFee.partner_id == locked_partner.id,
                     CourtFee.status == "promo_free",
-                    *promotion_conditions,
                     CourtFee.deleted_at.is_(None),
                 )
             )
@@ -305,8 +300,10 @@ async def get_court_fee_summary(session: AsyncSession, partner_id: str) -> Court
     partner = await session.get(Partner, partner_id)
     fee_per_client = partner.court_fee_per_client if partner else 0
     free_client_limit = partner.free_client_limit if partner else 0
-    promotion_start_date = partner.promotion_start_date if partner else None
-    promotion_end_date = partner.promotion_end_date if partner else None
+    promotion_start_date = None
+    promotion_end_date = None
+    if partner and free_client_limit > 0:
+        promotion_start_date, promotion_end_date = await get_promotion_period(session, partner)
     today = moscow_today()
     month_start = today.replace(day=1)
     next_month = (month_start.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -321,14 +318,6 @@ async def get_court_fee_summary(session: AsyncSession, partner_id: str) -> Court
         (CourtFee.status == "paid") & (CourtFee.paid_at >= paid_month_start) & (CourtFee.paid_at < paid_month_end)
     )
     promotion_free_cond = CourtFee.status == "promo_free"
-    if promotion_start_date:
-        promotion_start_at = moscow_date_start_utc(promotion_start_date)
-        promotion_free_cond &= CourtFee.created_at >= promotion_start_at
-        if promotion_end_date:
-            _, promotion_end_at = _promotion_datetime_bounds(promotion_start_date, promotion_end_date)
-            promotion_free_cond &= CourtFee.created_at < promotion_end_at
-    else:
-        promotion_free_cond &= CourtFee.id.is_(None)
 
     # Query 1: aggregates without Client join
     q1 = select(
@@ -371,8 +360,9 @@ async def get_court_fee_summary(session: AsyncSession, partner_id: str) -> Court
     promotion_active = bool(
         free_client_limit > 0
         and promotion_start_date
+        and promotion_end_date
         and promotion_start_date <= today
-        and (promotion_end_date is None or today <= promotion_end_date)
+        and today <= promotion_end_date
         and r1.free_clients_used < free_client_limit
     )
     promotion_days_remaining = max(0, (promotion_end_date - today).days) if promotion_end_date else 0

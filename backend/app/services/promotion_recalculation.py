@@ -1,29 +1,32 @@
-"""Apply saved promotion terms to eligible outstanding fees."""
+"""Apply promotion terms calculated from the first client to eligible outstanding fees."""
 
-from datetime import UTC, datetime, time, timedelta
-from zoneinfo import ZoneInfo
-
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import moscow_date_bounds_utc, moscow_today
 from app.models.audit_log import AuditLog
 from app.models.client import Client
 from app.models.court_fee import CourtFee
 from app.models.partner import Partner
 from app.models.transaction import Transaction
+from app.services.promotion_service import get_promotion_period
 
 
 async def apply_promotion_to_open_fees(session: AsyncSession, partner: Partner) -> int:
     """Grant remaining free slots in creation order; preserve paid/existing free fees."""
-    if partner.free_client_limit <= 0 or partner.promotion_start_date is None:
+    if partner.free_client_limit <= 0:
         return 0
 
-    moscow = ZoneInfo("Europe/Moscow")
-    start = datetime.combine(partner.promotion_start_date, time.min, moscow).astimezone(UTC)
-    conditions = [CourtFee.created_at >= start]
-    if partner.promotion_end_date is not None:
-        end = datetime.combine(partner.promotion_end_date + timedelta(days=1), time.min, moscow).astimezone(UTC)
-        conditions.append(CourtFee.created_at < end)
+    start, end = await get_promotion_period(session, partner)
+    if start is None or end is None:
+        return 0
+
+    today = moscow_today()
+    if today < start or today > end:
+        return 0
+
+    start_at, end_at = moscow_date_bounds_utc(start, end)
+    conditions = [CourtFee.created_at >= start_at, CourtFee.created_at < end_at]
 
     fees = (
         (
@@ -37,7 +40,16 @@ async def apply_promotion_to_open_fees(session: AsyncSession, partner: Partner) 
         .scalars()
         .all()
     )
-    remaining = max(0, partner.free_client_limit - sum(fee.status == "promo_free" for fee in fees))
+    # Count every promo-free client, including free fees outside the current
+    # period: an earlier discount must also consume the fixed limit.
+    used_count = await session.scalar(
+        select(func.count(CourtFee.id)).where(
+            CourtFee.partner_id == partner.id,
+            CourtFee.deleted_at.is_(None),
+            CourtFee.status == "promo_free",
+        )
+    )
+    remaining = max(0, partner.free_client_limit - (used_count or 0))
     changed = 0
     for fee in fees:
         if remaining == 0:

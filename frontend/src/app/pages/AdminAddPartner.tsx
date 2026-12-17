@@ -1,4 +1,4 @@
-import { ArrowLeft, Eye, EyeOff, Check, CircleDollarSign, CalendarDays, Gift, CalendarClock } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Check, CircleDollarSign, CalendarDays, Gift } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { createPartner } from '@/app/api/partners';
@@ -11,28 +11,8 @@ import {
   validateInnForPartnerType,
   validateKpp,
 } from '@/app/utils/innKpp';
-import { todayInMoscow } from '@/app/utils/formatDate';
 
 const PRICE_PRESETS = [10_000, 15_000, 17_000];
-
-function addCalendarMonthForDisplay(value: string) {
-  if (!value) return '';
-  const [year, month, day] = value.split('-').map(Number);
-  const target = new Date(year, month - 1, 1);
-  target.setMonth(target.getMonth() + 1);
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(
-    new Date(target.getFullYear(), target.getMonth(), Math.min(day, lastDay)),
-  );
-}
-
-function formatDateForDisplay(value: string) {
-  if (!value) return '—';
-  const [year, month, day] = value.split('-').map(Number);
-  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(
-    new Date(year, month - 1, day),
-  );
-}
 
 export default function AdminAddPartner() {
   const [partnerType, setPartnerType] = useState<'individual' | 'legal' | 'entrepreneur'>('individual');
@@ -59,7 +39,6 @@ export default function AdminAddPartner() {
   const [paymentTermDays, setPaymentTermDays] = useState('');
   const [promotionEnabled, setPromotionEnabled] = useState(false);
   const [freeClientLimit, setFreeClientLimit] = useState('10');
-  const [promotionStartDate, setPromotionStartDate] = useState(todayInMoscow);
   const [courtFeeError, setCourtFeeError] = useState('');
   const [paymentTermError, setPaymentTermError] = useState('');
 
@@ -144,11 +123,6 @@ export default function AdminAddPartner() {
       setApiError('Укажите количество бесплатных клиентов');
       return;
     }
-    if (promotionEnabled && !promotionStartDate) {
-      setApiError('Укажите дату начала льготного месяца');
-      return;
-    }
-
     const phoneErr = validatePhoneField(phone);
     if (phoneErr) {
       setPhoneError(phoneErr);
@@ -198,7 +172,6 @@ export default function AdminAddPartner() {
         court_fee_per_client: Math.round(Number(courtFee) * 100),
         payment_term_days: Number(paymentTermDays),
         free_client_limit: promotionEnabled ? Number(freeClientLimit) : 0,
-        promotion_start_date: promotionEnabled ? promotionStartDate : null,
       });
       setSuccess(true);
       toast.success('Партнёр добавлен');
@@ -224,7 +197,6 @@ export default function AdminAddPartner() {
           court_fee_per_client: 'Сумма судебных расходов',
           payment_term_days: 'Срок оплаты',
           free_client_limit: 'Количество бесплатных клиентов',
-          promotion_start_date: 'Дата начала предложения',
         };
         const generalMessages: string[] = [];
         for (const item of detail as Array<{ loc?: unknown; msg?: unknown }>) {
@@ -705,7 +677,8 @@ export default function AdminAddPartner() {
               <div>
                 <h3 className="text-base font-semibold text-gray-900">Льготный месяц</h3>
                 <p className="text-sm text-gray-600 mt-0.5">
-                  Первые клиенты будут бесплатными только в течение одного календарного месяца.
+                  Первые клиенты — без судебных расходов в течение календарного месяца
+                  с даты добавления первого клиента.
                 </p>
               </div>
             </div>
@@ -729,7 +702,7 @@ export default function AdminAddPartner() {
                 }`}
               >
                 <span className="block text-sm font-medium text-gray-900">Первые клиенты бесплатно</span>
-                <span className="text-xs text-gray-500">Лимит действует один месяц</span>
+                <span className="text-xs text-gray-500">Лимит клиентов и месяц с первого клиента</span>
               </button>
             </div>
 
@@ -763,38 +736,13 @@ export default function AdminAddPartner() {
                     className="w-full px-4 py-2.5 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Начало льготного месяца
-                  </label>
-                  <input
-                    type="date"
-                    value={promotionStartDate}
-                    onChange={(e) => setPromotionStartDate(e.target.value)}
-                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                  <p className="text-xs text-gray-500 mt-2 flex items-center gap-1.5">
-                    <CalendarClock className="w-3.5 h-3.5" />
-                    Дата окончания рассчитается автоматически
-                  </p>
-                </div>
                 <div className="sm:col-span-2 rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-900">
-                  Льгота закончится после передачи {freeClientLimit || '0'} клиентов или через один календарный месяц — что наступит раньше.
-                </div>
-                <div className="sm:col-span-2 rounded-xl border border-blue-200 bg-blue-50 p-4">
-                  <div className="flex items-center justify-between gap-3 text-sm font-medium text-gray-900">
-                    <span>Период действия предложения</span>
-                    <span className="text-xs text-blue-700">1 календарный месяц</span>
-                  </div>
-                  <div className="relative h-2 rounded-full bg-blue-200 my-4">
-                    <div className="absolute inset-0 rounded-full bg-blue-600" />
-                    <span className="absolute left-0 top-1/2 w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-blue-600 bg-white" />
-                    <span className="absolute right-0 top-1/2 w-4 h-4 translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-blue-600 bg-white" />
-                  </div>
-                  <div className="flex justify-between gap-4 text-xs text-gray-600">
-                    <span><b className="block text-gray-900">{formatDateForDisplay(promotionStartDate)}</b>Начало</span>
-                    <span className="text-right"><b className="block text-gray-900">{addCalendarMonthForDisplay(promotionStartDate)}</b>Окончание</span>
-                  </div>
+                  <p className="font-medium">Льгота начнётся с даты добавления первого клиента</p>
+                  <p className="mt-1">
+                    Она действует один календарный месяц и до {freeClientLimit || '0'} первых клиентов.
+                    Что закончится раньше — то и завершит льготу. Неиспользованный остаток после
+                    окончания месяца сгорает.
+                  </p>
                 </div>
               </div>
             ) : null}

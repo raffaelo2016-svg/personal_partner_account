@@ -1,9 +1,12 @@
 """Полные API-тесты: Финансы — court-fees, summary, debt-banner, pay, history."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from httpx import AsyncClient
 
+from app.core.time import moscow_today
+from app.services import finance_service
+from app.services.promotion_service import add_calendar_month
 from tests.api_integration.conftest import auth, create_client
 from tests.conftest import async_session_test
 
@@ -57,8 +60,6 @@ class TestCourtFeeSummary:
         async with async_session_test() as session:
             saved_partner = await session.get(type(partner), partner.id)
             saved_partner.free_client_limit = 2
-            saved_partner.promotion_start_date = date.today()
-            saved_partner.promotion_end_date = date.today() + timedelta(days=30)
             await session.commit()
 
         for index in range(3):
@@ -78,8 +79,10 @@ class TestCourtFeeSummary:
         assert summary["free_clients_used"] == 2
         assert summary["free_clients_remaining"] == 0
         assert summary["promotion_active"] is False
+        assert summary["promotion_start_date"] == moscow_today().isoformat()
+        assert summary["promotion_end_date"] == add_calendar_month(moscow_today()).isoformat()
 
-    async def test_expired_promotion_does_not_make_client_free(
+    async def test_promotion_starts_on_first_client_not_admin_date(
         self,
         client: AsyncClient,
         partner_token,
@@ -88,40 +91,64 @@ class TestCourtFeeSummary:
         async with async_session_test() as session:
             saved_partner = await session.get(type(partner), partner.id)
             saved_partner.free_client_limit = 10
-            saved_partner.promotion_start_date = date.today() - timedelta(days=60)
-            saved_partner.promotion_end_date = date.today() - timedelta(days=30)
+            # These are dates from the old admin-selected-period model and
+            # must not affect the new period.
+            saved_partner.promotion_start_date = moscow_today() - timedelta(days=60)
+            saved_partner.promotion_end_date = moscow_today() - timedelta(days=30)
             await session.commit()
 
-        await create_client(client, partner_token, full_name="Клиент после акции")
+        await create_client(client, partner_token, full_name="Первый клиент")
         fees = (await client.get("/api/v1/finance/court-fees", headers=auth(partner_token))).json()["items"]
 
-        assert fees[0]["status"] == "unpaid"
-        assert fees[0]["amount"] == fees[0]["base_amount"]
+        assert fees[0]["status"] == "promo_free"
+        assert fees[0]["amount"] == 0
 
-    async def test_promotion_without_end_date_ends_only_after_limit(
+        summary = (await client.get("/api/v1/finance/court-fees/summary", headers=auth(partner_token))).json()
+        assert summary["promotion_start_date"] == moscow_today().isoformat()
+        assert summary["promotion_end_date"] == add_calendar_month(moscow_today()).isoformat()
+        assert summary["promotion_active"] is True
+
+        async with async_session_test() as session:
+            saved_partner = await session.get(type(partner), partner.id)
+            assert saved_partner.promotion_start_date == moscow_today()
+            assert saved_partner.promotion_end_date == add_calendar_month(moscow_today())
+
+    async def test_promotion_month_ends_even_when_limit_is_not_used(
         self,
         client: AsyncClient,
         partner_token,
         partner,
+        monkeypatch,
     ):
         async with async_session_test() as session:
             saved_partner = await session.get(type(partner), partner.id)
-            saved_partner.free_client_limit = 2
-            saved_partner.promotion_start_date = date.today() - timedelta(days=90)
-            saved_partner.promotion_end_date = None
+            saved_partner.free_client_limit = 10
             await session.commit()
 
-        for index in range(3):
-            await create_client(client, partner_token, full_name=f"Клиент без срока {index}")
+        await create_client(client, partner_token, full_name="Первый клиент")
+        start = moscow_today()
+        end = add_calendar_month(start)
+
+        monkeypatch.setattr(finance_service, "moscow_today", lambda: end)
+        await create_client(client, partner_token, full_name="Клиент в последний день")
 
         fees = (await client.get("/api/v1/finance/court-fees", headers=auth(partner_token))).json()["items"]
-        assert sum(fee["status"] == "promo_free" for fee in fees) == 2
-        assert sum(fee["status"] == "unpaid" for fee in fees) == 1
+        by_name = {fee["client_name"]: fee for fee in fees}
+        assert by_name["Клиент в последний день"]["status"] == "promo_free"
+
+        monkeypatch.setattr(finance_service, "moscow_today", lambda: end + timedelta(days=1))
+        await create_client(client, partner_token, full_name="Клиент после месяца")
+
+        fees = (await client.get("/api/v1/finance/court-fees", headers=auth(partner_token))).json()["items"]
+        by_name = {fee["client_name"]: fee for fee in fees}
+        assert by_name["Клиент после месяца"]["status"] == "unpaid"
+        assert by_name["Клиент после месяца"]["amount"] == by_name["Клиент после месяца"]["base_amount"]
 
         summary = (await client.get("/api/v1/finance/court-fees/summary", headers=auth(partner_token))).json()
         assert summary["free_clients_used"] == 2
         assert summary["free_clients_remaining"] == 0
-        assert summary["promotion_end_date"] is None
+        assert summary["promotion_active"] is False
+        assert summary["promotion_end_date"] == end.isoformat()
 
 
 class TestDebtBanner:

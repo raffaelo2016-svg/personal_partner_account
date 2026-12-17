@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 from app.services.finance_service import calculate_court_fee_due_date
-from app.services.partner_service import add_calendar_month
+from app.services.promotion_service import add_calendar_month
 
 
 def test_add_calendar_month_keeps_day_when_available():

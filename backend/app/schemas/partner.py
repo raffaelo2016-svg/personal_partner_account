@@ -25,7 +25,6 @@ class PartnerCreate(BaseModel):
     court_fee_per_client: int = 1_500_000
     payment_term_days: int = 10
     free_client_limit: int = Field(default=0, ge=0, le=10_000)
-    promotion_start_date: date | None = None
 
     @field_validator("region")
     @classmethod
@@ -55,7 +54,6 @@ class PartnerUpdate(BaseModel):
     court_fee_per_client: int | None = None
     payment_term_days: int | None = None
     free_client_limit: int | None = Field(default=None, ge=0, le=10_000)
-    promotion_start_date: date | None = None
     status: PartnerStatus | None = None
 
     @field_validator("region")

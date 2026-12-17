@@ -1,4 +1,3 @@
-import calendar
 from datetime import UTC, date, datetime, time, timedelta
 
 import structlog
@@ -24,17 +23,10 @@ from app.schemas.partner import (
 from app.services.audit import audit_log
 from app.services.avatar_service import build_avatar_url
 from app.services.client_service import COMPLETED_STATUSES
+from app.services.promotion_service import sync_promotion_period
 from app.validation.regions import timezone_for_region
 
 logger = structlog.get_logger()
-
-
-def add_calendar_month(value: date) -> date:
-    """Return the same calendar day next month, clamped to month end."""
-    year = value.year + (1 if value.month == 12 else 0)
-    month = 1 if value.month == 12 else value.month + 1
-    day = min(value.day, calendar.monthrange(year, month)[1])
-    return date(year, month, day)
 
 
 async def list_partners(
@@ -479,7 +471,6 @@ async def create_partner(session: AsyncSession, data: PartnerCreate) -> PartnerR
     await session.flush()
 
     free_client_limit = data.free_client_limit or 0
-    promotion_start_date = (data.promotion_start_date or moscow_today()) if free_client_limit > 0 else None
 
     partner = Partner(
         user_id=user.id,
@@ -498,8 +489,6 @@ async def create_partner(session: AsyncSession, data: PartnerCreate) -> PartnerR
         court_fee_per_client=data.court_fee_per_client if data.court_fee_per_client is not None else 1_500_000,
         payment_term_days=data.payment_term_days if data.payment_term_days is not None else 10,
         free_client_limit=free_client_limit,
-        promotion_start_date=promotion_start_date,
-        promotion_end_date=add_calendar_month(promotion_start_date) if promotion_start_date else None,
         status="active",
     )
     session.add(partner)
@@ -531,8 +520,6 @@ async def update_partner(session: AsyncSession, partner_id: str, data: PartnerUp
         raise NotFound("Partner not found")
 
     previous_status = partner.status
-    previous_promotion_start_date = partner.promotion_start_date
-    previous_promotion_end_date = partner.promotion_end_date
     update_data = data.model_dump(exclude_unset=True)
     court_fee_submitted = "court_fee_per_client" in update_data
     payment_term_submitted = "payment_term_days" in update_data
@@ -545,17 +532,8 @@ async def update_partner(session: AsyncSession, partner_id: str, data: PartnerUp
 
     if partner.free_client_limit <= 0:
         partner.free_client_limit = 0
-        partner.promotion_start_date = None
-        partner.promotion_end_date = None
-    elif partner.promotion_start_date is None:
-        partner.promotion_start_date = partner.promotion_start_date or moscow_today()
-        partner.promotion_end_date = add_calendar_month(partner.promotion_start_date)
-    elif (
-        "promotion_start_date" in update_data
-        and partner.promotion_start_date != previous_promotion_start_date
-        and previous_promotion_end_date is not None
-    ):
-        partner.promotion_end_date = add_calendar_month(partner.promotion_start_date)
+    if "free_client_limit" in update_data:
+        await sync_promotion_period(session, partner)
 
     await session.flush()
     if court_fee_submitted or payment_term_submitted:
@@ -567,7 +545,7 @@ async def update_partner(session: AsyncSession, partner_id: str, data: PartnerUp
             sync_amount=court_fee_submitted,
             sync_due_date=payment_term_submitted,
         )
-    if {"free_client_limit", "promotion_start_date", "promotion_end_date"} & update_data.keys():
+    if "free_client_limit" in update_data:
         from app.services.promotion_recalculation import apply_promotion_to_open_fees
 
         await apply_promotion_to_open_fees(session, partner)
