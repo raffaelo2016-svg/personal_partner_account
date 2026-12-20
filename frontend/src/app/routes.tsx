@@ -14,6 +14,7 @@ const lazyPage = (loader: () => Promise<{ default: React.ComponentType }>) => as
 });
 
 export const router = createBrowserRouter([
+  { path: '/individual', lazy: lazyPage(() => import('./individuals/ClientPortal')) },
   {
     path: '/',
     element: <Navigate to="/login" replace />,
@@ -116,6 +117,8 @@ export const router = createBrowserRouter([
           { path: 'partners/new', lazy: lazyPage(() => import('./pages/AdminAddPartner')) },
           { path: 'partners/:id', lazy: lazyPage(() => import('./pages/AdminPartnerDetails')) },
           { path: 'clients', lazy: lazyPage(() => import('./pages/AdminClients')) },
+          { path: 'individuals', lazy: lazyPage(() => import('./individuals/Registry')) },
+          { path: 'individuals/:id', lazy: lazyPage(() => import('./individuals/PersonCard')) },
           { path: 'clients/verification', lazy: lazyPage(() => import('./pages/AdminClientVerification')) },
           { path: 'clients/:id', lazy: lazyPage(() => import('./pages/AdminDebtorDetails')) },
           { path: 'clients/:id/documents', lazy: lazyPage(() => import('./pages/ClientDocuments')) },

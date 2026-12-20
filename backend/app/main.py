@@ -35,6 +35,7 @@ from app.api.dashboard import router as dashboard_router
 from app.api.emoji import router as emoji_router
 from app.api.files import router as files_router
 from app.api.finance import router as finance_router
+from app.api.individuals import router as individuals_router
 from app.api.integration import router as integration_router
 from app.api.integration_api import router as integration_api_router
 from app.api.news import admin_router as admin_news_router
@@ -402,6 +403,7 @@ app.include_router(profile_router, prefix="/api/v1")
 app.include_router(emoji_router, prefix="/api/v1")
 app.include_router(admin_emoji_router, prefix="/api/v1")
 app.include_router(admin_clients_router, prefix="/api/v1")
+app.include_router(individuals_router, prefix="/api/v1")
 app.include_router(arbitration_managers_router, prefix="/api/v1")
 app.include_router(admin_client_statuses_router, prefix="/api/v1")
 app.include_router(admin_client_verifications_router, prefix="/api/v1")

@@ -20,6 +20,7 @@ from app.models.court_fee import CourtFee
 from app.models.emoji import CustomEmoji
 from app.models.file_deletion_tombstone import FileDeletionTombstone
 from app.models.file_upload import FileUpload
+from app.models.individual import Individual, IndividualEvent
 from app.models.integration_client import IntegrationClient
 from app.models.invite import BootstrapToken, Invite
 from app.models.news import NewsPost, NewsReceipt
@@ -33,6 +34,8 @@ from app.models.transaction import Transaction
 from app.models.user import User
 
 __all__ = [
+    "Individual",
+    "IndividualEvent",
     "Agent",
     "AgentAccrual",
     "ArbitrationManager",

@@ -328,6 +328,9 @@ export default function AdminDebtorDetails() {
               </span>
             </div>
             <p className="text-gray-600">ID: {client.id}</p>
+            <Link className="text-sm text-blue-700 hover:underline" to={'/admin/individuals?case=' + client.id}>
+              Подключить кабинет физического лица
+            </Link>
           </div>
           {canEditClientData ? (
             <button
