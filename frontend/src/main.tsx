@@ -5,7 +5,7 @@
   import { installPreloadErrorRecovery } from "./app/utils/preloadRecovery";
   import "./styles/index.css";
 
-  initSentry();
+  if (!location.pathname.startsWith('/individual')) initSentry();
   installPreloadErrorRecovery();
 
   createRoot(document.getElementById("root")!).render(<App />);

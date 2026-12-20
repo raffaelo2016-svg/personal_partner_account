@@ -60,6 +60,7 @@ export default function AdminLayout() {
     },
     { icon: Handshake, label: 'Агенты', path: '/admin/agents' },
     { icon: Users, label: 'Все клиенты', path: '/admin/clients' },
+    { icon: UserCircle, label: 'Физические лица', path: '/admin/individuals' },
     { icon: CheckSquare, label: 'Задачи', path: '/admin/tasks' },
     { icon: AlertTriangle, label: 'Требует внимания', path: '/admin/bitrix-attention', badge: attentionData?.total ?? 0 },
     { icon: CreditCard, label: 'Транзакции', path: '/admin/transactions' },
