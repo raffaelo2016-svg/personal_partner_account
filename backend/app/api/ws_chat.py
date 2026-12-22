@@ -438,7 +438,7 @@ async def websocket_chat(ws: WebSocket):
             elif msg_type == "read" and room_id:
                 async with async_session() as session:
                     from app.core.exceptions import Forbidden
-                    from app.services.chat_service import mark_messages_read
+                    from app.services.chat_service import mark_chat_room_read, mark_messages_read
 
                     reader_role = msg.get("reader_role", "partner")
                     viewer = None
@@ -446,15 +446,19 @@ async def websocket_chat(ws: WebSocket):
                         from app.models.user import User
 
                         viewer = await session.get(User, uuid.UUID(user_id))
+                    allowed = True
                     try:
                         count = await mark_messages_read(session, room_id, reader_role=reader_role, viewer=viewer)
                     except Forbidden:
                         count = 0
-                    if reader_role == "admin":
-                        # Открытие комнаты админом гасит его адресное уведомление.
+                        allowed = False
+                    if reader_role == "admin" and allowed and viewer is not None:
+                        # Открытие комнаты админом гасит его адресное уведомление,
+                        # а прочитанное на лету сообщение — и личный счётчик.
                         from app.services.notification_service import mark_chat_room_notifications_read
 
                         await mark_chat_room_notifications_read(session, user_id, room_id)
+                        await mark_chat_room_read(session, user_id=viewer.id, room_id=room_id)
                     await session.commit()
                 if count:
                     targets = await get_room_participant_ids(room_id)

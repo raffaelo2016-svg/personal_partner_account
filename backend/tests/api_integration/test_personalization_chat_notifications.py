@@ -7,10 +7,13 @@
 не зависят.
 """
 
+import json
+from collections import deque
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
+from starlette.websockets import WebSocketDisconnect
 
 from tests.api_integration.conftest import _login, auth
 from tests.conftest import async_session_test
@@ -46,6 +49,42 @@ async def _notifications(client: AsyncClient, token: str, *, unread_only: bool =
 async def _chat_notifications(client: AsyncClient, token: str, *, unread_only: bool = False) -> list[dict]:
     items = await _notifications(client, token, unread_only=unread_only)
     return [item for item in items if item["type"] == "chat_message"]
+
+
+class _FakeWebSocket:
+    """Минимальная замена Starlette WebSocket для вызова обработчика чата."""
+
+    def __init__(self, messages: list[dict]) -> None:
+        self.headers: dict[str, str] = {}
+        self.sent: list[dict] = []
+        self._messages = deque(json.dumps(message) for message in messages)
+
+    async def accept(self) -> None:
+        pass
+
+    async def send_json(self, payload: dict) -> None:
+        self.sent.append(payload)
+
+    async def receive_text(self) -> str:
+        if not self._messages:
+            raise WebSocketDisconnect()
+        return self._messages.popleft()
+
+    async def close(self, code: int = 1000, reason: str | None = None) -> None:
+        pass
+
+
+async def _ws_admin_read(admin_token: str, room_id: str) -> None:
+    """То же, что шлёт AdminChat после new_message в открытой комнате."""
+    from app.api.ws_chat import websocket_chat
+
+    ws = _FakeWebSocket(
+        [
+            {"type": "auth", "token": admin_token},
+            {"type": "read", "room_id": room_id, "reader_role": "admin"},
+        ]
+    )
+    await websocket_chat(ws)
 
 
 async def _assign(client: AsyncClient, super_admin_token: str, admin_id: str, partner_id: str) -> None:
@@ -170,6 +209,36 @@ class TestChatNotificationRecipients:
 
 
 class TestPerViewerCounts:
+    async def test_ws_read_after_new_message_clears_personal_counter(
+        self,
+        client: AsyncClient,
+        partner,
+        partner_token,
+        admin_user,
+        admin_token,
+        super_admin_token,
+    ):
+        """Прочитанное на лету сообщение в открытой комнате гасит личный счётчик."""
+        await _assign(client, super_admin_token, str(admin_user.id), str(partner.id))
+        room = await _admin_room(client, partner_token)
+
+        # Админ открыл комнату — у него появилась личная отметка прочтения.
+        opened = await client.get(
+            f"/api/v1/admin/chat/rooms/{room['id']}/messages",
+            headers=auth(admin_token),
+        )
+        assert opened.status_code == 200
+
+        await _send_partner_message(client, partner_token, room["id"], "Сообщение в открытом чате")
+        rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(admin_token))).json()
+        assert next(r for r in rooms if r["id"] == room["id"])["unread_count"] == 1
+
+        # Фронт прислал read по WS, потому что этот чат у админа открыт.
+        await _ws_admin_read(admin_token, room["id"])
+
+        rooms = (await client.get("/api/v1/admin/chat/rooms", headers=auth(admin_token))).json()
+        assert next(r for r in rooms if r["id"] == room["id"])["unread_count"] == 0
+
     async def test_room_list_counts_are_per_viewer(
         self,
         client: AsyncClient,
