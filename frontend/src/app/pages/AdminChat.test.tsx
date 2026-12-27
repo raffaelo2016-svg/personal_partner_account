@@ -144,6 +144,21 @@ afterEach(() => {
 });
 
 describe('AdminChat: deep link ?room=<id>', () => {
+  it('does not mark a hidden conversation as read on mobile', async () => {
+    const width = window.innerWidth;
+    Object.defineProperty(window,'innerWidth',{configurable:true,value:375});
+    try {
+      renderChat('/admin/chat');
+      fireEvent.click(await screen.findByText('Бета'));
+      expect(await activeRoomHeading()).toHaveTextContent('Бета');
+      expect(chatApi.fetchAdminChatMessages).not.toHaveBeenCalledWith('room-a',expect.anything());
+      fireEvent.click(screen.getByText('К списку чатов'));
+      await waitFor(() => expect(screen.queryByRole('heading',{level:3})).toBeNull());
+    } finally {
+      Object.defineProperty(window,'innerWidth',{configurable:true,value:width});
+    }
+  });
+
   it('opens the room from the URL once the rooms are loaded', async () => {
     renderChat('/admin/chat?room=room-b');
 
@@ -199,15 +214,15 @@ describe('AdminChat: доступ к техподдержке', () => {
     useAuthStore.setState({ user: { id: 'admin-1', email: 'admin@test.com', role: 'admin' } });
     renderChat('/admin/chat');
 
-    expect(await screen.findByText('Рабочие вопросы')).toBeInTheDocument();
-    expect(screen.queryByText('Техподдержка')).toBeNull();
+    expect(await screen.findByText('Партнёры')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', {name:'Техподдержка'})).toBeNull();
   });
 
   it('показывает вкладку техподдержки суперадмину', async () => {
     useAuthStore.setState({ user: { id: 'super-1', email: 'super@test.com', role: 'super_admin' } });
     renderChat('/admin/chat');
 
-    expect(await screen.findByText('Техподдержка')).toBeInTheDocument();
+    expect(await screen.findByRole('tab', {name:'Техподдержка'})).toBeInTheDocument();
   });
 });
 
@@ -215,7 +230,7 @@ describe('AdminChat: вкладка «Чаты задач»', () => {
   it('показывает только задачи с перепиской и счётчик непрочитанных', async () => {
     renderChat('/admin/chat');
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Чаты задач' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Задачи' }));
 
     expect(await screen.findByText('Позвонить клиенту')).toBeInTheDocument();
     expect(screen.getByText('Собрать документы')).toBeInTheDocument();
@@ -228,7 +243,7 @@ describe('AdminChat: вкладка «Чаты задач»', () => {
   it('открывает переписку задачи в правой колонке', async () => {
     renderChat('/admin/chat');
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Чаты задач' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Задачи' }));
     fireEvent.click(await screen.findByText('Позвонить клиенту'));
 
     const heading = await screen.findByRole('heading', { level: 3 });
@@ -242,7 +257,7 @@ describe('AdminChat: вкладка «Чаты задач»', () => {
     tasksApi.fetchTaskChats.mockResolvedValue([]);
     renderChat('/admin/chat');
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Чаты задач' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Задачи' }));
 
     expect(await screen.findByText('Пока нет обсуждений по задачам')).toBeInTheDocument();
   });
@@ -250,10 +265,10 @@ describe('AdminChat: вкладка «Чаты задач»', () => {
   it('возвращает чаты с партнёрами при переключении обратно', async () => {
     renderChat('/admin/chat');
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Чаты задач' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Задачи' }));
     expect(await screen.findByText('Позвонить клиенту')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Рабочие вопросы' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Партнёры' }));
     expect(await activeRoomHeading()).toHaveTextContent('Альфа');
   });
 });

@@ -41,7 +41,8 @@ test.describe('Admin Chat', () => {
   test('navigate to chat', async ({ page }) => {
     await page.click('text=Чат');
     await page.waitForTimeout(1500);
-    await expect(page.locator('text=Чаты с партнёрами')).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Партнёры' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Клиенты' })).toBeVisible();
   });
 
   test('shows partner rooms', async ({ page }) => {

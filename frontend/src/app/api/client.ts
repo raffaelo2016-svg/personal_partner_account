@@ -141,7 +141,7 @@ apiClient.interceptors.response.use(
         );
       } catch { /* best-effort server-side revoke */ }
       useAuthStore.getState().logout();
-      if (['/admin/team', '/admin/chat/team'].includes(window.location.pathname)) {
+      if (['/admin/team', '/admin/chat/team', '/admin/chat/clients'].includes(window.location.pathname)) {
         window.location.reload();
       } else {
         window.location.href = '/login';

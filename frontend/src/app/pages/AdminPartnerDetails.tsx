@@ -485,6 +485,9 @@ export default function AdminPartnerDetails() {
         </div>
         <div className="flex flex-wrap items-center justify-end gap-3">
           <PartnerLocalTime region={partner.region} />
+          <Link to={'/admin/chat/clients?partner=' + partner.id} className="rounded-lg bg-blue-50 px-4 py-2 text-blue-700 hover:bg-blue-100">
+            Чаты клиентов
+          </Link>
           <button
             onClick={() => setShowEdit(true)}
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"

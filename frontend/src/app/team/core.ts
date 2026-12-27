@@ -77,6 +77,10 @@ export function useLive(available:boolean){
         delay=1000
         const event=JSON.parse(e.data)
         if(event.type==='refresh') sync()
+        else if(event.type==='client-chat'){
+          void qc.invalidateQueries({queryKey:['clientChats',uid]})
+          void qc.invalidateQueries({queryKey:['adminUnreadCount',uid]})
+        }
         else if(event.type==='online') qc.setQueryData(['online',uid],event.ids)
         else if(event.type==='typing') window.dispatchEvent(new CustomEvent('teamtyping',{detail:event}))
       }

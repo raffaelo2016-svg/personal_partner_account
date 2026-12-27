@@ -11,7 +11,7 @@ import NotificationBell from '../components/NotificationBell';
 import Avatar from '../components/Avatar';
 import { useMyProfile } from '../hooks/useProfile';
 import { useAuthStore } from '../store/authStore';
-import { fetchAdminUnreadCount } from '../api/chat';
+import { lastChat, useCounts } from '../inbox/Navigation';
 import { fetchBitrixAttention } from '../api/bitrixAttention';
 import { fetchPartnerStats } from '../api/partners';
 import { fetchChatDocumentInboxCount } from '../api/chatDocuments';
@@ -30,11 +30,9 @@ export default function AdminLayout() {
   const { data: profile } = useMyProfile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const { data: unreadCount = 0 } = useQuery({
-    queryKey: ['adminUnreadCount'],
-    queryFn: fetchAdminUnreadCount,
-    refetchInterval: 15000,
-  });
+  const { data: counts } = useCounts();
+  const unreadCount = counts ? counts.admin + counts.clients + counts.tasks + counts.tech_support : 0;
+  const chatPath = lastChat(currentUser?.id, hasTeam, currentUser?.role === 'super_admin');
 
   const { data: attentionData } = useQuery({
     queryKey: ['adminBitrixAttentionCount'],
@@ -61,7 +59,7 @@ export default function AdminLayout() {
     void registerWorker().catch(() => {});
     const onPush = (e: MessageEvent) => {
       if (e.data?.type === 'team-open' && e.data.user === currentUser.id &&
-          /^\/admin\/chat\/team\?room=[a-f0-9-]{36}&seq=\d+$/.test(e.data.path)) navigate(e.data.path);
+          /^\/admin\/chat\/(?:team\?room=[a-f0-9-]{36}&seq=\d+|clients\?person=[a-f0-9-]{36})$/.test(e.data.path)) navigate(e.data.path);
     };
     navigator.serviceWorker?.addEventListener('message', onPush);
     return () => {
@@ -143,7 +141,7 @@ export default function AdminLayout() {
           return (
             <Link
               key={item.path}
-              to={item.path}
+              to={item.path === '/admin/chat' ? chatPath : item.path}
               onClick={() => setSidebarOpen(false)}
               className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
                 active

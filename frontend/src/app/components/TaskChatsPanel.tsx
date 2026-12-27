@@ -160,6 +160,7 @@ export function TaskChatThread({ chat }: { chat: TaskChatData | null }) {
     if (!taskId || isLoading || readTaskRef.current === taskId) return;
     readTaskRef.current = taskId;
     queryClient.invalidateQueries({ queryKey: ['adminTaskChats'] });
+    queryClient.invalidateQueries({ queryKey: ['adminUnreadCount'] });
   }, [taskId, isLoading, queryClient]);
 
   useEffect(() => {

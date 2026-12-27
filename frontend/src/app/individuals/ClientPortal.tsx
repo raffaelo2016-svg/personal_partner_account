@@ -21,7 +21,7 @@ export default function ClientPortal(){
  useEffect(()=>{
    if(token){window.history.replaceState(window.history.state,'',window.location.pathname);return;}
    void load();
-   const timer=setInterval(()=>{if(!document.hidden)void load()},20000);
+   const timer=setInterval(()=>{if(!document.hidden)void load()},10000);
    const update=()=>void load();
    window.addEventListener('focus',update);
    return ()=>{seq.current++;clearInterval(timer);window.removeEventListener('focus',update)};

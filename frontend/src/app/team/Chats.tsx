@@ -1,3 +1,4 @@
+import { Navigation } from '../inbox/Navigation'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Link,useNavigate,useSearchParams} from 'react-router'
 import {ArrowLeft,BellOff,Camera,Ellipsis,FileText,Paperclip,Send,Users,X} from 'lucide-react'
@@ -281,7 +282,7 @@ export function ChatView({d,rooms,reload,drafts,compose}:{rooms:Room[];compose:(
   const visible=rooms.filter(r=>normal([r.title,...r.users.map(person).map(p=>p?.name)].join(' ')).includes(normal(q)))
   return <div className={'tm-conversations tm-panel '+(id?'tm-selected':'')}>
     <div className="tm-index">
-      <div className="tm-tabs"><button aria-pressed>Команда</button><Link to="/admin/chat">Другие чаты</Link></div>
+      <Navigation active="team"/>
       <SearchBox value={q} onChange={search} placeholder="Чат или участник"/>
       {!visible.length&&<div className="tm-empty">{q?'Чаты не найдены':'Пока нет переписки'}<button className="tm-soft" onClick={compose}>Начать диалог</button></div>}
       {visible.map(r=>{

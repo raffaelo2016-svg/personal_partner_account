@@ -32,7 +32,8 @@ function Preferences({d,close,reload}:{d:Directory;close:()=>void;reload:()=>voi
       </select></label>
       <small>«Не беспокоить» приостанавливает уведомления на всех ваших устройствах.</small>
       <h3>Этот телефон или компьютер</h3>
-      <label><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/> Показывать текст на экране блокировки</label>
+      <small>О новых сообщениях ваших клиентов сообщим без имени и текста.</small>
+      <label><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/> Показывать текст сообщений команды на экране блокировки</label>
       <label><input type="checkbox" checked={silent} onChange={e=>setSilent(e.target.checked)}/> Без звука, если устройство поддерживает</label>
       <button className="tm-primary" disabled={!d.push_key||busy} onClick={()=>save()}>{old?'Обновить настройки':'Включить уведомления'}</button>
       {!d.push_key&&<small>На этом сервере доставка push ещё не настроена.</small>}
@@ -82,7 +83,7 @@ export default function TeamPage(){
   if(!d||!rooms.data)return <div className="tm-empty">Загружаем команду…</div>
   return <div className={'tm '+(isChat?'tm-chat ':'')+(detail?'tm-detail':'')}>
     <header className="tm-title">
-      <div><h1>{isChat?'Чаты':org?'Структура':'Команда'}</h1>
+      <div><h1>{isChat?'Команда':org?'Структура':'Команда'}</h1>
         <small>{isChat?'Внутренняя переписка':d.people.filter(p=>p.active).length+' сотрудников · Отделы '+d.departments.length}</small></div>
       <button className="tm-icon" aria-label="Уведомления и статус" onClick={()=>setModal('preferences')}><Bell size={19}/></button>
       {d.manage&&!isChat&&<button className="tm-icon" aria-label="Управление командой" onClick={()=>setModal('manage')}><Settings2 size={20}/></button>}
