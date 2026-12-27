@@ -32,6 +32,15 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.clearAllMocks();useAuthStore.setState({user:null});});
 
+it('marks only the clients tab as coming soon and keeps its unread count',async()=>{
+  open();
+  await screen.findByText(anna.name);
+  const clients=screen.getByRole('tab',{name:'Клиенты'});
+  expect(clients).toContainElement(screen.getByText('Скоро'));
+  expect(clients.querySelector('.ci-counter')).toHaveTextContent('1');
+  expect(clients).toHaveAttribute('href','/admin/chat/clients');
+});
+
 it('keeps the mobile list unread, accepts a case number and isolates drafts between recipients',async()=>{
   open();
   await screen.findByText(anna.name);

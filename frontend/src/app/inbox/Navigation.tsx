@@ -51,11 +51,18 @@ export function Navigation({active,connected=true,actions}:{active:Section;conne
   function tab(key:Section){
     const n = key==='team' ? rooms.data?.reduce((a,r)=>a+r.unread,0) : counts.data?.[key];
     const support = key==='tech_support';
+    const counter = !!n && <span className="ci-counter">{n>99?'99+':n}</span>;
     return <Link key={key} role="tab" aria-selected={active===key} to={paths[key]}
       aria-label={labels[key]} title={labels[key]+(n?' · '+n+' непрочитанных':'')}
+      aria-description={key==='clients' ? 'Чат с клиентами скоро заработает' : undefined}
       className={support?'ci-support':'ci-tab'}>
       {support ? <Headphones size={19}/> : labels[key]}
-      {!!n && <span className="ci-counter">{n>99?'99+':n}</span>}
+      {key==='clients' ? (
+        <span className="ci-tab-status">
+          <span className="ci-soon">Скоро</span>
+          {counter}
+        </span>
+      ) : counter}
     </Link>;
   }
   return <div className="ci-nav" role="tablist" aria-label="Тип чата">
