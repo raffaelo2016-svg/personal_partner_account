@@ -1,7 +1,7 @@
 import { Navigation } from '../inbox/Navigation'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Link,useNavigate,useSearchParams} from 'react-router'
-import {ArrowLeft,BellOff,Camera,Ellipsis,FileText,Paperclip,Send,Users,X} from 'lucide-react'
+import {ArrowLeft,Bell,BellOff,Camera,Ellipsis,FileText,MessageCircle,Paperclip,Plus,Search,Send,Users,X} from 'lucide-react'
 import {useQuery,useQueryClient} from '@tanstack/react-query'
 import {toast} from 'sonner'
 import api from '../api/client'
@@ -274,30 +274,78 @@ function Dialogue({d,r,reload,drafts,jump}:Props&{r:Room;drafts:Map<string,Draft
   </section>
 }
 
-export function ChatView({d,rooms,reload,drafts,compose}:{rooms:Room[];compose:()=>void;drafts:Map<string,Draft>}&Props){
+type ChatViewProps = {
+  d?: Directory
+  rooms?: Room[]
+  reload: () => void
+  drafts: Map<string,Draft>
+  compose: () => void
+  preferences: () => void
+  failed?: boolean
+  online?: boolean
+}
+
+export function ChatView({d,rooms,reload,drafts,compose,preferences,failed,online=true}:ChatViewProps){
   const [params]=useSearchParams()
   const id=params.get('room'),jump=Number(params.get('seq'))
   const [q,search]=useState('')
-  const {person}=lookup(d)
-  const room=rooms.find(r=>id===r.id)
-  const visible=rooms.filter(r=>normal([r.title,...r.users.map(person).map(p=>p?.name)].join(' ')).includes(normal(q)))
-  return <div className={'tm-conversations tm-panel '+(id?'tm-selected':'')}>
-    <div className="tm-index">
-      <Navigation active="team"/>
-      <SearchBox value={q} onChange={search} placeholder="Чат или участник"/>
-      {!visible.length&&<div className="tm-empty">{q?'Чаты не найдены':'Пока нет переписки'}<button className="tm-soft" onClick={compose}>Начать диалог</button></div>}
-      {visible.map(r=>{
-        const peer=person(r.users.find(i=>i!==d.me)||null)
-        return <Link key={r.id} className="tm-line tm-room" to={linkTo(r.id)} data-selected={id===r.id}>
-          {!r.group&&peer?<Face p={peer}/>:<span className="tm-face"><Users size={19}/></span>}
-          <span><b>{r.title||peer?.name||'Диалог'}</b><small>{r.preview}</small></span>
-          <span><small>{r.seq>0&&<ChatStamp iso={r.updated} compact/>}</small>
-            {!!r.unread&&<em>{r.unread}</em>}{r.muted&&<BellOff size={14}/>}</span>
-        </Link>
-      })}
+  const room=rooms?.find(r=>id===r.id)
+  const pending=failed||!d||!rooms
+  const status=failed
+    ? <div className="tm-empty" role="alert">Не удалось загрузить команду.
+        <button className="tm-soft" onClick={reload}>Повторить</button>
+      </div>
+    : <div className="tm-empty" role="status">Загружаем команду…</div>
+  return <div className={'ci-shell'+(id?' ci-open':'')}>
+    <aside className="ci-index">
+      <div className="ci-top">
+        <Navigation active="team" connected={!failed} actions={
+          <button type="button" className="tm-bell" aria-label="Уведомления и статус" title="Уведомления и статус"
+            disabled={pending} onClick={preferences}><Bell size={18}/></button>
+        }/>
+        <div className="tm-line">
+          <div className="relative flex-1">
+            <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
+            <input className="ci-search" type="search" value={q} onChange={e=>search(e.target.value)}
+              aria-label="Чат или участник" placeholder="Чат или участник"/>
+          </div>
+          <button type="button" className="tm-primary tm-compose" aria-label="Новый чат" title="Новый чат"
+            disabled={pending} onClick={compose}><Plus size={21}/></button>
+        </div>
+      </div>
+      <div className="ci-list">
+        {pending?status:<RoomList d={d} rooms={rooms} q={q} id={id} compose={compose}/>}
+      </div>
+    </aside>
+    <div className="ci-detail">
+      {!online&&<div role="status" className="tm-offline">Нет сети. Черновик сохранён до закрытия страницы.</div>}
+      {!id?<div className="tm-welcome">
+        <span aria-hidden="true"><MessageCircle size={31}/></span>
+        <h2>Команда ЮРИТЕХ</h2>
+        <p>Внутренняя переписка сотрудников</p>
+        <button type="button" className="tm-primary" onClick={compose} disabled={pending}>
+          <Plus size={18}/>Создать диалог
+        </button>
+      </div>:pending?status:room?
+        <Dialogue key={room.period+':'+jump} r={room} d={d} reload={reload} drafts={drafts} jump={jump}/>:
+        <div className="tm-empty">Чат недоступен<Link className="tm-soft" to={chats}>Назад к чатам</Link></div>}
     </div>
-    {room?<Dialogue key={room.period+':'+jump} r={room} reload={reload} d={d} drafts={drafts} jump={jump}/>:
-      <div className="tm-empty tm-placeholder">{id?'Чат недоступен':'Выберите диалог или начните новый'}
-        {id?<Link className="tm-soft" to={chats}>Назад к чатам</Link>:<button className="tm-primary" onClick={compose}>Новый чат</button>}</div>}
   </div>
+}
+
+function RoomList({d,rooms,q,id,compose}:{d:Directory;rooms:Room[];q:string;id:string|null;compose:()=>void}){
+  const {person}=lookup(d)
+  const visible=rooms.filter(r=>normal([r.title,...r.users.map(person).map(p=>p?.name)].join(' ')).includes(normal(q)))
+  if(!visible.length)return <div className="tm-empty">{q?'Чаты не найдены':'Пока нет переписки'}
+    <button className="tm-soft" onClick={compose}>Начать диалог</button>
+  </div>
+  return visible.map(r=>{
+    const peer=person(r.users.find(i=>i!==d.me)||null)
+    return <Link key={r.id} className="tm-line tm-room" to={linkTo(r.id)} data-selected={id===r.id}>
+      {!r.group&&peer?<Face p={peer}/>:<span className="tm-face"><Users size={19}/></span>}
+      <span><b>{r.title||peer?.name||'Диалог'}</b><small>{r.preview}</small></span>
+      <span><small>{r.seq>0&&<ChatStamp iso={r.updated} compact/>}</small>
+        {!!r.unread&&<em>{r.unread}</em>}{r.muted&&<BellOff size={14}/>}</span>
+    </Link>
+  })
 }

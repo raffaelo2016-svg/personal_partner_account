@@ -77,8 +77,6 @@ main:has(.ci-shell){min-width:0}
 .ci-modal,.ci-card{background:white;border-radius:16px;overflow:hidden;height:min(740px,82dvh)}
 .ci-modal{width:min(620px,96vw);margin:auto}
 .ci-modal::backdrop{background:#132a4c66}
-.tm .tm-index .ci-nav{padding-top:10px}
-@media(min-width:768px){.tm .tm-conversations{grid-template-columns:minmax(320px,34%) minmax(0,1fr)}}
 @container(max-width:307px){.ci-title strong{font-size:19px}.ci-title{gap:6px}.ci-title span[data-ready]{font-size:11px}}
 @media(max-width:767px){
   .ci-index{width:100%;border:none}

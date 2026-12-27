@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Headphones } from 'lucide-react';
 import { Link } from 'react-router';
@@ -33,7 +33,7 @@ export function lastChat(uid:string|undefined, team:boolean, support:boolean){
   return paths.admin;
 }
 
-export function Navigation({active,connected=true}:{active:Section;connected?:boolean}){
+export function Navigation({active,connected=true,actions}:{active:Section;connected?:boolean;actions?:ReactNode}){
   const user = useAuthStore(s => s.user);
   const rooms = useRooms();
   const counts = useCounts();
@@ -62,6 +62,7 @@ export function Navigation({active,connected=true}:{active:Section;connected?:bo
     <div className="ci-title">
       <strong>{active==='tech_support'?'Техподдержка':'Чаты'}</strong>
       <span data-ready={ready}>{!online?'Нет сети':ready?'В сети':'Переподключение…'}</span>
+      {actions}
       {user?.role==='super_admin' && tab('tech_support')}
     </div>
     <div className="ci-tabs">{tab('admin')}{tab('clients')}{(rooms.data || active==='team') && tab('team')}{tab('tasks')}</div>
