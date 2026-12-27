@@ -5,7 +5,8 @@ import { ArrowLeft, ArrowUp, ArrowUpRight, FileText, LockKeyhole, MessageCircle,
 import api from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import { useTimezone } from '../contexts/TimezoneContext';
-import { formatTime } from '../utils/formatDate';
+import ChatStamp from '../components/ChatStamp';
+import { formatDateShort } from '../utils/formatDate';
 import { admin, type Entry, useAction } from '../individuals/shared';
 import { Navigation } from './Navigation';
 
@@ -114,7 +115,7 @@ export function ClientThread({id,name}:{id:string;name:string}){
       setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     });
   }
-  const day = (when:string)=>new Date(when).toLocaleDateString('ru-RU',{timeZone:zone});
+  const day = (when:string)=>formatDateShort(when,zone);
   if(history.isError && !history.isFetchNextPageError) return <div className="ci-empty" role="alert">Переписка недоступна
     <button onClick={()=>history.refetch()}>Повторить</button></div>;
   return <div className="ci-thread">
@@ -133,7 +134,7 @@ export function ClientThread({id,name}:{id:string;name:string}){
         {(!i||day(entry.when)!==day(items[i-1].when)) && <div className="ci-date">{day(entry.when)===day(new Date().toISOString())?'Сегодня':day(entry.when)}</div>}
         <div className="ci-bubble" data-staff={entry.staff}>
           {entry.kind==='chat_file'?<button disabled={busy} onClick={()=>download(entry)}><FileText size={18}/>{entry.text}</button>:entry.text}
-          <time>{formatTime(entry.when,zone)}</time>
+          <ChatStamp iso={entry.when} zone={zone}/>
         </div>
       </Fragment>)}
     </div>
@@ -225,7 +226,7 @@ export default function ClientChats(){
         {rows.map(c=><button key={c.id} className="ci-row" title={[c.name,c.case_number,c.owner].filter(Boolean).join(' · ')} aria-pressed={c.id===person} onClick={()=>select(c.id)}>
           <Face contact={c}/>
           <span className="ci-body"><b>{c.name}</b><small>{c.partner||c.case_number||'Личный кабинет'}</small><span>{excerpt(c)}</span></span>
-          <span className="ci-end">{c.sent&&formatTime(c.sent,tz)}{!!c.unread&&<span className="ci-counter">{c.unread}</span>}</span>
+          <span className="ci-end">{c.sent&&<ChatStamp iso={c.sent} zone={tz} compact/>}{!!c.unread&&<span className="ci-counter">{c.unread}</span>}</span>
         </button>)}
       </div>
     </aside>

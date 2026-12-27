@@ -66,9 +66,10 @@ describe('Команда',()=>{
   })
   it('marks visible messages on returning to the open chat without reopening it',async()=>{
     const focus=vi.spyOn(document,'hasFocus').mockReturnValue(false)
-    vi.mocked(api.get).mockResolvedValue({data:[{id:'p1',author:'1',seq:1,sent:room.updated,body:'Ответ',files:[]}]})
+    vi.mocked(api.get).mockResolvedValue({data:[{id:'p1',author:'1',seq:1,sent:'2026-12-27T07:17:00Z',body:'Ответ',files:[]}]})
     mount(<ChatView d={d} drafts={new Map()} rooms={[{...room,seq:1,unread:1}]} reload={reload} compose={vi.fn()}/>,'/admin/chat/team?room=r')
     expect(await screen.findByText('Ответ')).toBeTruthy()
+    expect(screen.getByText('27.12.2026, 10:17')).toBeVisible()
     expect(api.put).not.toHaveBeenCalled()
     const feed=document.querySelector('.tm-feed')!
     Object.defineProperty(feed,'scrollHeight',{value:500})

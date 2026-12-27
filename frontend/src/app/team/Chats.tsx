@@ -8,8 +8,9 @@ import api from '../api/client'
 import {type Directory,type Room,type Post,type FileInfo,home,chats,linkTo,create,get,put,upload,error,lookup,normal,typing,useOnline} from './core'
 import {Modal,Face,SearchBox,useBlob,Status} from './ui'
 
-const time=(v:string)=>new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'})
-const day=(v:string)=>new Date(v).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})
+import ChatStamp from '../components/ChatStamp'
+import {formatDateShort as day} from '../utils/formatDate'
+
 const now=()=>day(new Date().toISOString())
 type Props={d:Directory;reload:()=>void}
 export function Composer({d,reload,close,seed}:Props&{close:()=>void;seed:{ids:string[];name:string}}){
@@ -236,12 +237,12 @@ function Dialogue({d,r,reload,drafts,jump}:Props&{r:Room;drafts:Map<string,Draft
           return <div key={m.id} data-seq={m.seq}>
             {(!i||day(history[i-1].sent)!==day(m.sent))&&<div className="tm-date">{day(m.sent)===now()?'Сегодня':day(m.sent)}</div>}
             {m.seq===first&&<div className="tm-unread">Новые сообщения</div>}
-            {m.system?<div className="tm-date">{m.body}</div>:
+            {m.system?<div className="tm-date">{m.body} · <ChatStamp iso={m.sent}/></div>:
               <div className={'tm-bubble '+(mine?'mine':'')} data-target={jump===m.seq}>
                 {r.group&&!mine&&<b>{person(m.author)?.name}</b>}
                 {m.body&&<p>{m.body}</p>}
                 {m.files.map(f=><Attachment key={f.id} f={f}/>)}
-                <small>{time(m.sent)} {mine&&(!r.group&&Number(r.peer_read)>=m.seq?' · Прочитано':' · Отправлено')}</small>
+                <small><ChatStamp iso={m.sent}/> {mine&&(!r.group&&Number(r.peer_read)>=m.seq?' · Прочитано':' · Отправлено')}</small>
               </div>}
           </div>
         })}
@@ -290,7 +291,7 @@ export function ChatView({d,rooms,reload,drafts,compose}:{rooms:Room[];compose:(
         return <Link key={r.id} className="tm-line tm-room" to={linkTo(r.id)} data-selected={id===r.id}>
           {!r.group&&peer?<Face p={peer}/>:<span className="tm-face"><Users size={19}/></span>}
           <span><b>{r.title||peer?.name||'Диалог'}</b><small>{r.preview}</small></span>
-          <span><small>{day(r.updated)===now()?time(r.updated):day(r.updated).slice(0,5)}</small>
+          <span><small>{r.seq>0&&<ChatStamp iso={r.updated} compact/>}</small>
             {!!r.unread&&<em>{r.unread}</em>}{r.muted&&<BellOff size={14}/>}</span>
         </Link>
       })}

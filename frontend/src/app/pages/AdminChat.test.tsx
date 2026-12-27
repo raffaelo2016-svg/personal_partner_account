@@ -52,6 +52,7 @@ const rooms: ChatRoomData[] = [
     type: 'admin',
     created_at: '2026-01-01T10:00:00Z',
     last_message: 'Привет',
+    last_message_at: '2026-12-31T21:02:00Z',
     unread_count: 2,
     partner_name: 'Альфа',
     partner_avatar_url: null,
@@ -270,6 +271,25 @@ describe('AdminChat: вкладка «Чаты задач»', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Партнёры' }));
     expect(await activeRoomHeading()).toHaveTextContent('Альфа');
+  });
+});
+
+describe('AdminChat: даты сообщений', () => {
+  it('показывает дату каждой реплики и один разделитель на московские сутки', async () => {
+    const base = {room_id: 'room-a', delivery_status: 'sent', reactions: []};
+    chatApi.fetchAdminChatMessages.mockResolvedValue([
+      {...base, id:'b', sender_type:'admin', text:'Ответ', created_at:'2026-12-31T21:00:00'},
+      {...base, id:'a', sender_type:'user', text:'Вопрос', created_at:'2026-12-31T20:59:00Z'},
+      {...base, id:'c', sender_type:'user', text:'Спасибо', created_at:'2027-01-01T00:02:00+03:00'},
+    ]);
+    renderChat('/admin/chat');
+    await screen.findByText('Спасибо');
+    expect(screen.getAllByText(/31 декабря 2026/)).toHaveLength(1);
+    expect(screen.getAllByText(/1 января 2027/)).toHaveLength(1);
+    expect(Array.from(document.querySelectorAll('[data-chat-message] time'), item => item.textContent)).toEqual([
+      '31.12.2026, 23:59', '01.01.2027, 00:00', '01.01.2027, 00:02',
+    ]);
+    expect(screen.getByText('01.01.27, 00:02')).toHaveAttribute('title','01.01.2027, 00:02');
   });
 });
 

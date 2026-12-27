@@ -4,23 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowUpRight, Loader2, MessageSquare, Send } from 'lucide-react';
 import Avatar from './Avatar';
 import { fetchTaskChats, fetchTaskMessages, sendTaskMessage, type TaskChatData } from '../api/tasks';
-import { formatDateShort, formatDateTime, formatTime } from '@/app/utils/formatDate';
+import ChatStamp from './ChatStamp';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
-
-/** Время последнего сообщения: сегодня — часы, раньше — дата. */
-function chatStamp(iso: string, tz: string): string {
-  const withTz = /[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
-  const date = new Date(withTz);
-  if (Number.isNaN(date.getTime())) return '';
-  const day = (value: Date) =>
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: tz,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(value);
-  return day(date) === day(new Date()) ? formatTime(iso, tz) : formatDateShort(iso, tz);
-}
 
 function ownerLabel(chat: TaskChatData): string {
   return chat.partner_name?.trim() || chat.client_name?.trim() || 'Партнёр';
@@ -91,7 +76,7 @@ export function TaskChatList({ search, activeTaskId, onSelect }: TaskChatListPro
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <p className="truncate font-medium text-gray-900">{chat.title}</p>
-              <span className="shrink-0 text-xs text-gray-400">{chatStamp(chat.last_message_at, tz)}</span>
+              <span className="shrink-0 text-xs text-gray-400"><ChatStamp iso={chat.last_message_at} zone={tz} compact /></span>
             </div>
             <p className="truncate text-sm text-gray-500">
               {chat.last_message_is_mine ? 'Вы: ' : ''}
@@ -220,9 +205,9 @@ export function TaskChatThread({ chat }: { chat: TaskChatData | null }) {
         {items.map((message) => (
           <div key={message.id} className={`flex ${message.is_mine ? 'justify-end' : 'justify-start'}`}>
             <div className={`flex max-w-[85%] flex-col gap-1 ${message.is_mine ? 'items-end' : 'items-start'}`}>
-              <div className="flex items-baseline gap-2 px-1">
+              <div className="flex flex-wrap items-baseline gap-x-2 px-1">
                 <span className="text-xs font-semibold text-gray-700">{message.author_name}</span>
-                <span className="text-[10px] text-gray-400">{formatDateTime(message.created_at, tz)}</span>
+                <span className="text-xs text-gray-500"><ChatStamp iso={message.created_at} zone={tz} /></span>
               </div>
               <div
                 translate="no"
