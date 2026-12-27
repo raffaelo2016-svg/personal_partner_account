@@ -19,7 +19,17 @@ echo "[0/6] Lock down protected service ports"
 bash deploy/firewall-lockdown.sh
 
 echo "[1/6] Build backend images"
-$COMPOSE build backend celery celery-beat
+$COMPOSE build backend celery celery-beat team-push
+$COMPOSE run --rm --no-deps team-push python -m app.services.team_keys
+$COMPOSE run --rm --no-deps backend python -c '
+from app.main import app
+from app.config import settings
+if settings.TEAM_ENABLED:
+    paths = {route.path for route in app.routes}
+    assert {"/api/v1/ws/team", "/api/v1/team/rooms", "/api/v1/team/directory"} <= paths
+    assert settings.TEAM_PUSH_PUBLIC
+    print("Team API, WebSocket and public push key OK")
+'
 
 echo "[2/6] Ensure DB/Redis/MinIO are up"
 $COMPOSE up -d --force-recreate db redis minio
@@ -68,7 +78,7 @@ echo "[5/6] Recreate backend + celery (новый образ из шага 1 п�
 # --wait блокирует до healthy (у backend есть healthcheck в compose-файле).
 # timeout 120s покрывает start_period 20s + interval 15s × retries 5 в
 # docker-compose.prod.yml::backend.healthcheck.
-$COMPOSE up -d --wait --wait-timeout 120 backend celery celery-beat
+$COMPOSE up -d --wait --wait-timeout 120 backend celery celery-beat team-push
 
 echo "[health] backend /health"
 ok=0
@@ -97,6 +107,8 @@ if ! $COMPOSE exec -T backend python -m app.integrations.bitrix24.client_setup_c
   echo "  warning: Bitrix24 client import activation was deferred; existing sync remains safe" >&2
 fi
 
+TEAM_UI=$($COMPOSE exec -T backend python -c 'from app.config import settings; print(str(settings.TEAM_ENABLED).lower())')
+case "$TEAM_UI" in true|false) ;; *) echo "Unexpected team flag" >&2; exit 1 ;; esac
 echo "[6/6] Build frontend"
 cd frontend
 npm ci
@@ -110,7 +122,7 @@ if [ -f "$APP_DIR/.env" ]; then
     esac
   done < "$APP_DIR/.env"
 fi
-VITE_API_URL=https://finzdorovie.ru/api/v1 npm run build
+VITE_TEAM_ENABLED="$TEAM_UI" VITE_API_URL=https://finzdorovie.ru/api/v1 npm run build
 cd ..
 
 echo "[nginx] Sync configs and reload if changed"

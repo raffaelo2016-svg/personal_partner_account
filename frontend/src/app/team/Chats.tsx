@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Link,useNavigate,useSearchParams} from 'react-router'
-import {ArrowLeft,BellOff,Camera,FileText,Paperclip,Send,Users,X} from 'lucide-react'
+import {ArrowLeft,BellOff,Camera,Ellipsis,FileText,Paperclip,Send,Users,X} from 'lucide-react'
 import {useQuery,useQueryClient} from '@tanstack/react-query'
 import {toast} from 'sonner'
 import api from '../api/client'
@@ -160,15 +160,35 @@ function Dialogue({d,r,reload,drafts,jump}:Props&{r:Room;drafts:Map<string,Draft
   },[last,start,marker])
   useEffect(()=>{
     if(!last||last<=r.seen||query.isError||!online)return
+    const el=feed.current
+    if(!el)return
+    let active=true, pending=false, done=false, timer=0
     const mark=()=>{
-      if(document.visibilityState==='visible'&&document.hasFocus())
-        put(path+'/read?seq='+last).then(()=>qc.invalidateQueries({queryKey:['team',d.me,'rooms']})).catch(()=>{})
+      if(!active||done||pending||document.visibilityState!=='visible'||!document.hasFocus())return
+      if(el.scrollHeight-el.clientHeight-el.scrollTop>32)return
+      pending=true
+      put(path+'/read?seq='+last).then(()=>{
+        done=true
+        return qc.invalidateQueries({queryKey:['team',d.me,'rooms']})
+      }).catch(()=>{
+        if(active)timer=window.setTimeout(mark,4000)
+      }).finally(()=>{pending=false})
     }
-    mark()
-    document.addEventListener('visibilitychange',mark)
-    window.addEventListener('focus',mark)
-    return ()=>{document.removeEventListener('visibilitychange',mark);window.removeEventListener('focus',mark)}
-  },[last,r.seen,query.isError,online])
+    const resume=()=>{window.cancelAnimationFrame(frame);frame=window.requestAnimationFrame(mark)}
+    let frame=window.requestAnimationFrame(mark)
+    const events=['focus','focusin','pageshow','pointerup','keydown']
+    events.forEach(name=>window.addEventListener(name,resume))
+    el.addEventListener('scroll',resume)
+    document.addEventListener('visibilitychange',resume)
+    return ()=>{
+      active=false
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+      events.forEach(name=>window.removeEventListener(name,resume))
+      el.removeEventListener('scroll',resume)
+      document.removeEventListener('visibilitychange',resume)
+    }
+  },[last,r.seen,query.isError,online,path,d.me,qc])
   async function earlier(){
     try{
       const posts=await get<Post[]>(path+'/messages?before='+start)
@@ -202,7 +222,7 @@ function Dialogue({d,r,reload,drafts,jump}:Props&{r:Room;drafts:Map<string,Draft
       <Link className="tm-icon tm-mobile" to={chats} replace aria-label="Назад"><ArrowLeft/></Link>
       {!r.group&&peer?<Link className="tm-line" to={home+'?person='+peer.id}><Face p={peer}/><span><b>{peer.name}</b><Status p={peer}/></span></Link>:
         <button className="tm-person" onClick={()=>show(true)}><b>{r.title}</b><small>Участники · {r.users.length}</small></button>}
-      <button className="tm-icon" aria-label="Настройки чата" onClick={()=>show(true)}>•••</button>
+      <button className="tm-icon" aria-label="Настройки чата" onClick={()=>show(true)}><Ellipsis size={22} aria-hidden/></button>
     </div>
     {r.review&&<button className="tm-soft" onClick={()=>show(true)}>У сотрудника изменился отдел. Проверить состав</button>}
     <div ref={feed} className="tm-feed" onScroll={e=>{const el=e.currentTarget;keepBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<90}}>

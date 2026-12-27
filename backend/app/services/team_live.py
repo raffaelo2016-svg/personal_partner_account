@@ -35,7 +35,7 @@ async def notify(ids=None, event=None):
         log.warning("team_live_unavailable")
 
 
-@router.websocket("/api/v1/ws/team")
+@router.websocket("/ws/team")
 async def live(ws: WebSocket):
     if not settings.TEAM_ENABLED:
         await ws.close()

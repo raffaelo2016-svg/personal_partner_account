@@ -465,8 +465,10 @@ async def update_admin(
     if is_active is not None and is_active != target.is_active:
         changed["is_active"] = {"from": target.is_active, "to": is_active}
         target.is_active = is_active
-    if settings.TEAM_ENABLED and ("is_active" in changed or "role" in changed) and (
-        not target.is_active or not target.is_admin
+    if (
+        settings.TEAM_ENABLED
+        and ("is_active" in changed or "role" in changed)
+        and (not target.is_active or not target.is_admin)
     ):
         from app.services.team import revoke_staff
 

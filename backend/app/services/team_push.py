@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import structlog
 from sqlalchemy import select
@@ -73,6 +74,10 @@ async def deliver(db, send):
 
 
 async def run():
+    ready = Path("/tmp/push-ready")
+    while not settings.TEAM_ENABLED:
+        ready.touch()
+        await asyncio.sleep(30)
     if not all(
         [settings.TEAM_ENABLED, settings.TEAM_PUSH_PUBLIC, settings.TEAM_PUSH_PRIVATE, settings.TEAM_PUSH_CONTACT]
     ):
@@ -82,6 +87,7 @@ async def run():
     while True:
         async with async_session.begin() as db:
             sent = await deliver(db, webpush)
+        ready.touch()
         if not sent:
             await asyncio.sleep(0.5)
 

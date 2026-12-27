@@ -30,7 +30,7 @@ beforeEach(()=>{
   HTMLDialogElement.prototype.showModal=vi.fn()
   HTMLDialogElement.prototype.close=vi.fn()
 })
-afterEach(cleanup)
+afterEach(()=>{cleanup();vi.restoreAllMocks()})
 
 describe('Команда',()=>{
   it('uses the same normalized search for aliases and staff',()=>{
@@ -63,6 +63,23 @@ describe('Команда',()=>{
     expect(api.post).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('Создать группу'))
     await waitFor(()=>expect(api.post).toHaveBeenCalledWith('/team/rooms',{users:['1','2'],title:'Отдел'}))
+  })
+  it('marks visible messages on returning to the open chat without reopening it',async()=>{
+    const focus=vi.spyOn(document,'hasFocus').mockReturnValue(false)
+    vi.mocked(api.get).mockResolvedValue({data:[{id:'p1',author:'1',seq:1,sent:room.updated,body:'Ответ',files:[]}]})
+    mount(<ChatView d={d} drafts={new Map()} rooms={[{...room,seq:1,unread:1}]} reload={reload} compose={vi.fn()}/>,'/admin/chat/team?room=r')
+    expect(await screen.findByText('Ответ')).toBeTruthy()
+    expect(api.put).not.toHaveBeenCalled()
+    const feed=document.querySelector('.tm-feed')!
+    Object.defineProperty(feed,'scrollHeight',{value:500})
+    focus.mockReturnValue(true)
+    fireEvent.focus(window)
+    await new Promise(resolve=>requestAnimationFrame(resolve))
+    expect(api.put).not.toHaveBeenCalled()
+    feed.scrollTop=500
+    fireEvent.focusIn(screen.getByRole('textbox'))
+    await waitFor(()=>expect(api.put).toHaveBeenCalledWith('/team/rooms/r/read?seq=1',undefined))
+    expect(api.put).toHaveBeenCalledTimes(1)
   })
   it('retains the request ID and text after a network failure',async()=>{
     vi.mocked(api.post).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({data:{seq:1}})
