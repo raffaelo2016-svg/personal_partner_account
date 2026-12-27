@@ -78,27 +78,29 @@ export default function TeamPage(){
     window.addEventListener('resize',adjust)
     return ()=>{viewport?.removeEventListener('resize',adjust);window.removeEventListener('resize',adjust)}
   },[])
-  if(query.isError||rooms.isError)return <div className="tm-empty">Не удалось открыть раздел. Проверьте доступ и соединение.
+  const failed=query.isError||rooms.isError
+  if(!isChat&&failed)return <div className="tm-empty">Не удалось открыть раздел. Проверьте доступ и соединение.
     <button className="tm-soft" onClick={reload}>Повторить</button></div>
-  if(!d||!rooms.data)return <div className="tm-empty">Загружаем команду…</div>
-  return <div className={'tm '+(isChat?'tm-chat ':'')+(detail?'tm-detail':'')}>
-    <header className="tm-title">
-      <div><h1>{isChat?'Команда':org?'Структура':'Команда'}</h1>
-        <small>{isChat?'Внутренняя переписка':d.people.filter(p=>p.active).length+' сотрудников · Отделы '+d.departments.length}</small></div>
+  if(!isChat&&(!d||!rooms.data))return <div className="tm-empty">Загружаем команду…</div>
+  return <div className={'tm '+(isChat?'tm-chat -m-4 lg:-m-8 ':'')+(detail?'tm-detail':'')}>
+    {!isChat&&d&&<header className="tm-title">
+      <div><h1>{org?'Структура':'Команда'}</h1>
+        <small>{d.people.filter(p=>p.active).length+' сотрудников · Отделы '+d.departments.length}</small></div>
       <button className="tm-icon" aria-label="Уведомления и статус" onClick={()=>setModal('preferences')}><Bell size={19}/></button>
-      {d.manage&&!isChat&&<button className="tm-icon" aria-label="Управление командой" onClick={()=>setModal('manage')}><Settings2 size={20}/></button>}
+      {d.manage&&<button className="tm-icon" aria-label="Управление командой" onClick={()=>setModal('manage')}><Settings2 size={20}/></button>}
       <button className="tm-primary" aria-label="Новый чат" onClick={()=>group()}><Plus size={18}/><span>Новый чат</span></button>
-    </header>
-    {!online&&<div role="status" className="tm-offline">Нет сети. Черновик сохранён до закрытия страницы.</div>}
-    {isChat?<ChatView d={d} rooms={rooms.data} reload={reload} drafts={drafts} compose={()=>group()}/>:
+    </header>}
+    {!online&&!isChat&&<div role="status" className="tm-offline">Нет сети. Черновик сохранён до закрытия страницы.</div>}
+    {isChat?<ChatView d={d} rooms={rooms.data} reload={reload} drafts={drafts} compose={()=>group()}
+      preferences={()=>setModal('preferences')} failed={failed} online={online}/>:d&&
       <DirectoryView d={d} reload={reload} group={group}/>}
     <nav className="tm-mobile tm-nav">
       <Link to={home} aria-current={!isChat&&!org}><Users size={19}/>Сотрудники</Link>
       <Link to={home+'?view=org'} aria-current={!isChat&&org}><Network size={19}/>Структура</Link>
       <Link to={chats} aria-current={isChat}><MessageCircle size={19}/>Чаты{!!unread&&<em>{unread}</em>}</Link>
     </nav>
-    {modal==='preferences'&&<Preferences d={d} close={close} reload={reload}/>}
-    {modal==='compose'&&<Composer d={d} close={close} reload={reload} seed={seed}/>}
-    {modal==='manage'&&<Manage d={d} close={close} reload={reload}/>}
+    {d&&modal==='preferences'&&<Preferences d={d} close={close} reload={reload}/>}
+    {d&&modal==='compose'&&<Composer d={d} close={close} reload={reload} seed={seed}/>}
+    {d&&modal==='manage'&&<Manage d={d} close={close} reload={reload}/>}
   </div>
 }
