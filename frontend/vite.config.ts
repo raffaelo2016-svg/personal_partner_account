@@ -85,7 +85,7 @@ export default defineConfig(({ mode }) => {
       globals: true,
       setupFiles: ['./src/test/setup.ts'],
       css: false,
-      include: ['src/**/*.{test,spec}.{ts,tsx}'],
+      include: ['src/**/*.{test,spec}.{ts,tsx,js}'],
       exclude: ['node_modules', 'dist', 'e2e/**'],
     },
   }

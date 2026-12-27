@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import { enabled as teamEnabled, useLive, useRooms } from '../team/core';
+import { registerWorker, registered, unregister } from '../team/push';
+import { useQueryClient } from '@tanstack/react-query';
+import { useLogout } from '../hooks/useAuth';
+import { useEffect, useState } from 'react';
 import { Outlet, Link, useNavigate, useLocation } from 'react-router';
 import { AlertTriangle, LayoutDashboard, Users, Settings, LogOut, ShieldCheck, Menu, X, CheckSquare, MessageSquare, CreditCard, Inbox, Newspaper, Handshake, Briefcase, UserCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -15,7 +19,13 @@ import { fetchChatDocumentInboxCount } from '../api/chatDocuments';
 export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const logout = useAuthStore((s) => s.logout);
+  const logout = useLogout();
+  const localLogout = useAuthStore(s => s.logout);
+  const qc = useQueryClient();
+  const rooms = useRooms();
+  const hasTeam = teamEnabled && !!rooms.data;
+  useLive(hasTeam);
+  const teamUnread = rooms.data?.reduce((sum, r) => sum + r.unread, 0) ?? 0;
   const currentUser = useAuthStore((s) => s.user);
   const { data: profile } = useMyProfile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -44,9 +54,30 @@ export default function AdminLayout() {
     refetchInterval: 30_000,
   });
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  useEffect(() => {
+    if (!hasTeam || !currentUser) return;
+    const stored = registered();
+    if (stored && stored.uid !== currentUser.id) void unregister().catch(() => {});
+    void registerWorker().catch(() => {});
+    const onPush = (e: MessageEvent) => {
+      if (e.data?.type === 'team-open' && e.data.user === currentUser.id &&
+          /^\/admin\/chat\/team\?room=[a-f0-9-]{36}&seq=\d+$/.test(e.data.path)) navigate(e.data.path);
+    };
+    navigator.serviceWorker?.addEventListener('message', onPush);
+    return () => {
+      navigator.serviceWorker?.removeEventListener('message', onPush);
+      qc.removeQueries({queryKey: ['team', currentUser.id]});
+    };
+  }, [currentUser?.id, navigate, qc, hasTeam]);
+
+  const handleLogout = async () => {
+    if (!teamEnabled) {
+      localLogout();
+      navigate('/login');
+      return;
+    }
+    await unregister().catch(() => {});
+    logout.mutate();
   };
 
   const menuItems = [
@@ -63,7 +94,8 @@ export default function AdminLayout() {
     { icon: CheckSquare, label: 'Задачи', path: '/admin/tasks' },
     { icon: AlertTriangle, label: 'Требует внимания', path: '/admin/bitrix-attention', badge: attentionData?.total ?? 0 },
     { icon: CreditCard, label: 'Транзакции', path: '/admin/transactions' },
-    { icon: MessageSquare, label: 'Чаты', path: '/admin/chat', badge: unreadCount },
+    ...(hasTeam ? [{ icon: Users, label: 'Команда', path: '/admin/team' }] : []),
+    { icon: MessageSquare, label: 'Чаты', path: '/admin/chat', badge: unreadCount + teamUnread },
     { icon: Inbox, label: 'Документы из чата', path: '/admin/documents-inbox', badge: chatDocumentsCount?.unassigned ?? 0 },
     { icon: Newspaper, label: 'Новости', path: '/admin/news' },
     ...(currentUser?.role === 'super_admin'

@@ -1,0 +1,30 @@
+{
+  "name": "ЮРИТЕХ · Личный кабинет",
+  "short_name": "ЮРИТЕХ",
+  "id": "/admin/team",
+  "start_url": "/admin/team",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#143b89",
+  "background_color": "#f3f6fc",
+  "icons": [
+    {
+      "src": "/team-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/team-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/team-512-mask.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

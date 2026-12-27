@@ -1,3 +1,4 @@
+import { useRooms, chats } from '../team/core';
 import { renderChatText } from '@/app/utils/chatText';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Send, Search, Loader2, WifiOff, MessageSquare, Paperclip, FileText, Inbox, X, History, Trash2, Quote } from 'lucide-react';
@@ -41,6 +42,8 @@ import { ALLOWED_FILE_EXTENSIONS, formatFileSize, FILE_SIZE_LIMITS_LABEL, partit
 const PAGE_SIZE = 20;
 
 export default function AdminChat() {
+  const teamRooms = useRooms();
+  const teamUnread = teamRooms.data?.reduce((sum, r) => sum + r.unread, 0) ?? 0;
   const tz = useTimezone();
   const currentUser = useAuthStore((s) => s.user);
   const isSuperAdmin = currentUser?.role === 'super_admin';
@@ -469,7 +472,11 @@ export default function AdminChat() {
               <span className="flex items-center gap-1 text-orange-600"><WifiOff className="w-3 h-3" /> Переподключение...</span>
             )}
           </p>
-          <div className="mb-3 flex gap-1 rounded-lg bg-gray-100 p-1" role="tablist" aria-label="Тип чата">
+          <div className="mb-3 flex flex-wrap gap-1 rounded-lg bg-gray-100 p-1" role="tablist" aria-label="Тип чата">
+            {teamRooms.data && <Link to={chats} role="tab" aria-selected={false}
+              className="flex-1 whitespace-nowrap rounded-md px-2 py-2 text-xs font-medium text-blue-700">
+              Команда{teamUnread ? ' · ' + teamUnread : ''}
+            </Link>}
             {(([
               ['admin', 'Рабочие вопросы'],
               ['tech_support', 'Техподдержка'],

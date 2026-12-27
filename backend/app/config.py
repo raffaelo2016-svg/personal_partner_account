@@ -1,4 +1,5 @@
 import json
+from uuid import UUID
 
 from pydantic_settings import BaseSettings
 
@@ -11,6 +12,12 @@ _INSECURE_DEFAULTS = {
 
 
 class Settings(BaseSettings):
+    TEAM_ENABLED: bool = False
+    TEAM_EXCLUDED_USER_IDS: frozenset[UUID] = frozenset()
+    TEAM_PUSH_PUBLIC: str = ""
+    TEAM_PUSH_PRIVATE: str = ""
+    TEAM_PUSH_CONTACT: str = ""
+
     DATABASE_URL: str = "postgresql+asyncpg://app:secret@localhost:5432/partner_cabinet"
     DB_PASSWORD: str = "secret"
 

@@ -1,0 +1,281 @@
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {Link,useNavigate,useSearchParams} from 'react-router'
+import {ArrowLeft,BellOff,Camera,FileText,Paperclip,Send,Users,X} from 'lucide-react'
+import {useQuery,useQueryClient} from '@tanstack/react-query'
+import {toast} from 'sonner'
+import api from '../api/client'
+import {type Directory,type Room,type Post,type FileInfo,home,chats,linkTo,create,get,put,upload,error,lookup,normal,typing,useOnline} from './core'
+import {Modal,Face,SearchBox,useBlob,Status} from './ui'
+
+const time=(v:string)=>new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'})
+const day=(v:string)=>new Date(v).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})
+const now=()=>day(new Date().toISOString())
+type Props={d:Directory;reload:()=>void}
+export function Composer({d,reload,close,seed}:Props&{close:()=>void;seed:{ids:string[];name:string}}){
+  const nav=useNavigate()
+  const [group,setGroup]=useState(!!seed.name)
+  const [title,setTitle]=useState(seed.name)
+  const [selected,set]=useState(seed.ids.filter(id=>id!==d.me))
+  const [q,search]=useState('')
+  const [busy,setBusy]=useState(false)
+  const {matches}=lookup(d)
+  async function start(ids:string[]){
+    setBusy(true)
+    try{const id=await create(ids,group?title.trim():undefined);reload();close();nav(linkTo(id))}
+    catch(e){error(e)}finally{setBusy(false)}
+  }
+  return <Modal title="Новый чат" close={close}>
+    <div className="tm-tabs"><button aria-pressed={!group} onClick={()=>setGroup(false)}>Личный</button>
+      <button aria-pressed={group} onClick={()=>setGroup(true)}>Группа</button></div>
+    {group&&<><input maxLength={80} placeholder="Название группы" value={title} onChange={e=>setTitle(e.target.value)}/>
+      <p>Участники с вами · {1+selected.length} из 50</p></>}
+    <SearchBox value={q} onChange={search}/>
+    <div className="tm-options">
+      {d.people.filter(p=>p.active&&p.id!==d.me&&matches(p,q)).map(p=><button key={p.id} disabled={busy}
+        className="tm-person tm-line" aria-pressed={group&&selected.includes(p.id)}
+        onClick={()=>!group?start([p.id]):set(selected.includes(p.id)?selected.filter(id=>id!==p.id):[...selected,p.id])}>
+        <Face p={p}/><span><b>{p.name}</b><small>{p.position}</small></span>{group&&selected.includes(p.id)&&'✓'}
+      </button>)}
+    </div>
+    {group&&<button className="tm-primary" disabled={busy||selected.length<2||selected.length>49||title.trim().length<2}
+      onClick={()=>start(selected)}>Создать группу</button>}
+  </Modal>
+}
+
+function Settings({d,r,reload,close}:Props&{r:Room;close:()=>void}){
+  const nav=useNavigate()
+  const [title,setTitle]=useState(r.title||'')
+  const [q,search]=useState('')
+  const {matches,person}=lookup(d)
+  const owner=d.me===r.owner
+  async function change(action:string,user?:string){
+    if(['remove','transfer','leave'].includes(action)&&!window.confirm('Подтвердите изменение состава или владельца группы'))return
+    try{
+      await api.patch('/team/rooms/'+r.id,{action,user,title})
+      if(action==='leave'){close();nav(chats,{replace:true})}
+      reload()
+    }catch(e){error(e)}
+  }
+  return <Modal title={r.group?'Настройки группы':'Настройки диалога'} close={close}>
+    <button className="tm-soft" onClick={()=>change(r.muted?'unmute':'mute')}>{r.muted?'Включить уведомления':'Заглушить этот чат'}</button>
+    {r.group&&<>
+      {owner&&<div className="tm-line"><input aria-label="Название" maxLength={80} value={title} onChange={e=>setTitle(e.target.value)}/>
+        <button className="tm-soft" onClick={()=>change('rename')}>Сохранить</button></div>}
+      {owner&&r.review&&<button className="tm-soft" onClick={()=>change('reviewed')}>Состав проверен</button>}
+      <h3>Участники · {r.users.length}</h3>
+      {r.users.map(id=><div key={id} className="tm-line tm-member">
+        <span>{person(id)?.name}{r.owner===id?' · владелец':''}</span>
+        {owner&&id!==d.me&&<><button onClick={()=>change('transfer',id)}>Передать права</button>
+          <button className="tm-icon" aria-label="Исключить" onClick={()=>change('remove',id)}><X size={16}/></button></>}
+      </div>)}
+      {owner&&<>
+        <SearchBox value={q} onChange={search} placeholder="Добавить коллегу"/>
+        {q&&d.people.filter(p=>p.active&&!r.users.includes(p.id)&&matches(p,q)).map(p=>
+          <button className="tm-soft" key={p.id} onClick={()=>change('add',p.id)}>Добавить · {p.name}</button>)}
+      </>}
+      <button className="tm-soft" onClick={()=>change('leave')}>Выйти из группы</button>
+    </>}
+  </Modal>
+}
+
+function Attachment({f}:{f:FileInfo}){
+  const path='/files/'+f.id
+  const img=useBlob(path,f.mime.startsWith('image/'))
+  async function download(){
+    try{
+      const res=await api.get('/team'+path,{responseType:'blob'})
+      const a=document.createElement('a')
+      a.href=URL.createObjectURL(res.data);a.download=f.name;a.click()
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+    }catch(e){error(e)}
+  }
+  return <button className="tm-file" onClick={download}>{img?<img alt="" src={img}/>:<FileText size={18}/>}
+    {f.name} · {Math.ceil(f.size/1024)} КБ</button>
+}
+
+export type Draft={text:string;files:File[];request:string}
+const empty=():Draft=>({text:'',files:[],request:crypto.randomUUID()})
+function Dialogue({d,r,reload,drafts,jump}:Props&{r:Room;drafts:Map<string,Draft>;jump:number}){
+  const qc=useQueryClient()
+  const {person}=lookup(d)
+  const peer=person(r.users.find(id=>id!==d.me)||null)
+  const [settings,show]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [failed,fail]=useState(false)
+  const [draft,setDraft]=useState(()=>drafts.get(r.period)||empty())
+  const [writing,setWriter]=useState('')
+  const [older,setOlder]=useState<Post[]>([])
+  const [first]=useState(r.first)
+  const [target,setTarget]=useState(jump||first||0)
+  const [marker]=useState(jump||first||0)
+  const feed=useRef<HTMLDivElement>(null)
+  const prev=useRef(0)
+  const initial=useRef(true)
+  const keepBottom=useRef(true)
+  const online=useOnline()
+  const path='/rooms/'+r.id
+  const query=useQuery({queryKey:['team',d.me,'posts',r.period,target],
+    queryFn:()=>get<Post[]>(path+'/messages'+(target?'?around='+target:'')),
+    staleTime:0,refetchOnWindowFocus:true,refetchInterval:12000,retry:false,gcTime:0})
+  const latest=query.data||[]
+  const history=[...older.filter(p=>!latest.length||p.seq<latest[0].seq),...latest]
+  const snapshot=useRef<Post[]>([])
+  useLayoutEffect(()=>{
+    const previous=snapshot.current
+    if(!latest.length)return
+    // A sliding 50-message window must not drop the seam with earlier pages.
+    if(previous.length&&previous[0].seq<latest[0].seq){
+      const tail=previous[previous.length-1].seq
+      if(tail+1<latest[0].seq)setOlder([])
+      else setOlder(old=>old.length ? [...old.filter(m=>m.seq<previous[0].seq),...previous.filter(m=>m.seq<latest[0].seq)] : old)
+    }
+    snapshot.current=latest
+  },[query.data])
+  const last=history[history.length-1]?.seq||0
+  const start=history[0]?.seq||0
+  function update(next:Draft){
+    const value={...next,request:crypto.randomUUID()}
+    drafts.set(r.period,value);setDraft(value);fail(false)
+  }
+  useEffect(()=>{
+    let timer=0
+    const handler=(e:Event)=>{
+      const {room,user}=(e as CustomEvent).detail
+      if(room===r.id&&r.users.includes(user)){
+        setWriter(user);clearTimeout(timer);timer=window.setTimeout(()=>setWriter(''),3200)
+      }
+    }
+    window.addEventListener('teamtyping',handler)
+    return ()=>{clearTimeout(timer);window.removeEventListener('teamtyping',handler)}
+  },[r.id,r.users.join()])
+  useEffect(()=>setWriter(''),[last])
+  useLayoutEffect(()=>{
+    const el=feed.current
+    if(!el||!last)return
+    if(prev.current){el.scrollTop=el.scrollHeight-prev.current;prev.current=0}
+    else if(initial.current&&marker){
+      el.querySelector('[data-seq="'+marker+'"]')?.scrollIntoView({block:'center'})
+    }else if(initial.current||keepBottom.current)el.scrollTop=el.scrollHeight
+    initial.current=false
+  },[last,start,marker])
+  useEffect(()=>{
+    if(!last||last<=r.seen||query.isError||!online)return
+    const mark=()=>{
+      if(document.visibilityState==='visible'&&document.hasFocus())
+        put(path+'/read?seq='+last).then(()=>qc.invalidateQueries({queryKey:['team',d.me,'rooms']})).catch(()=>{})
+    }
+    mark()
+    document.addEventListener('visibilitychange',mark)
+    window.addEventListener('focus',mark)
+    return ()=>{document.removeEventListener('visibilitychange',mark);window.removeEventListener('focus',mark)}
+  },[last,r.seen,query.isError,online])
+  async function earlier(){
+    try{
+      const posts=await get<Post[]>(path+'/messages?before='+start)
+      if(!posts.length){toast.info('Начало доступной истории');return}
+      prev.current=feed.current?.scrollHeight||0
+      setOlder(old=>[...posts,...old.filter(m=>m.seq>=start)])
+    }catch(e){error(e)}
+  }
+  function toEnd(){
+    snapshot.current=[];setOlder([]);setTarget(0);keepBottom.current=true;initial.current=false
+    if(feed.current)feed.current.scrollTop=feed.current.scrollHeight
+  }
+  async function send(){
+    if(!online||busy||(!draft.text.trim()&&!draft.files.length))return
+    const payload=new FormData()
+    payload.append('text',draft.text);payload.append('request_id',draft.request)
+    draft.files.forEach(f=>payload.append('files',f))
+    setBusy(true)
+    try{
+      await api.post('/team'+path+'/messages',payload,upload)
+      update(empty());toEnd();reload()
+    }catch(e){fail(true);error(e)}finally{setBusy(false)}
+  }
+  function attach(list:FileList|null){
+    const files=[...draft.files,...Array.from(list||[])]
+    if(files.length>5||files.some(f=>f.size>10485760)){toast.error('До пяти файлов по 10 МБ');return}
+    update({...draft,files})
+  }
+  return <section className="tm-dialog">
+    <div className="tm-line tm-header">
+      <Link className="tm-icon tm-mobile" to={chats} replace aria-label="Назад"><ArrowLeft/></Link>
+      {!r.group&&peer?<Link className="tm-line" to={home+'?person='+peer.id}><Face p={peer}/><span><b>{peer.name}</b><Status p={peer}/></span></Link>:
+        <button className="tm-person" onClick={()=>show(true)}><b>{r.title}</b><small>Участники · {r.users.length}</small></button>}
+      <button className="tm-icon" aria-label="Настройки чата" onClick={()=>show(true)}>•••</button>
+    </div>
+    {r.review&&<button className="tm-soft" onClick={()=>show(true)}>У сотрудника изменился отдел. Проверить состав</button>}
+    <div ref={feed} className="tm-feed" onScroll={e=>{const el=e.currentTarget;keepBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<90}}>
+      {query.isError?<div className="tm-empty">Сообщение недоступно<button className="tm-soft" onClick={()=>{toEnd();query.refetch()}}>Открыть диалог</button></div>:
+      query.isLoading?<div className="tm-empty">Загружаем переписку…</div>:<>
+        {start>(r.start||1)&&<button className="tm-soft" onClick={earlier}>Загрузить ещё</button>}
+        {!history.length&&<div className="tm-empty">Напишите первое сообщение</div>}
+        {history.map((m,i)=>{
+          const mine=m.author===d.me
+          return <div key={m.id} data-seq={m.seq}>
+            {(!i||day(history[i-1].sent)!==day(m.sent))&&<div className="tm-date">{day(m.sent)===now()?'Сегодня':day(m.sent)}</div>}
+            {m.seq===first&&<div className="tm-unread">Новые сообщения</div>}
+            {m.system?<div className="tm-date">{m.body}</div>:
+              <div className={'tm-bubble '+(mine?'mine':'')} data-target={jump===m.seq}>
+                {r.group&&!mine&&<b>{person(m.author)?.name}</b>}
+                {m.body&&<p>{m.body}</p>}
+                {m.files.map(f=><Attachment key={f.id} f={f}/>)}
+                <small>{time(m.sent)} {mine&&(!r.group&&Number(r.peer_read)>=m.seq?' · Прочитано':' · Отправлено')}</small>
+              </div>}
+          </div>
+        })}
+      </>}
+    </div>
+    {target>0&&last<r.seq&&!query.isError&&<div className="tm-line">
+      {last>0&&r.seq-last>50&&<button className="tm-soft" onClick={()=>{
+        setOlder(history);setTarget(last+25);keepBottom.current=false
+      }}>Ещё 50 ↓</button>}
+      <button className="tm-soft" onClick={toEnd}>К последним ↓</button>
+    </div>}
+    {writing&&<small className="tm-writing">{person(writing)?.name} печатает…</small>}
+    {!r.group&&!peer?.active?<div className="tm-date">Сотрудник в архиве. Доступно только чтение.</div>:<>
+      {draft.files.map((f,i)=><button className="tm-line tm-file" key={i} onClick={()=>update({...draft,files:draft.files.filter((_,j)=>j!==i)})}>{f.name}<X size={15}/></button>)}
+      {failed&&<button className="tm-soft" disabled={busy||!online} onClick={send}>Не отправлено · Повторить</button>}
+      <div className="tm-line tm-send">
+        <label className="tm-icon"><Paperclip size={20}/><input aria-label="Прикрепить" disabled={busy} type="file" multiple accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx"
+          onChange={e=>{attach(e.target.files);e.target.value=''}}/></label>
+        <label className="tm-icon tm-mobile"><Camera size={20}/><input aria-label="Камера" disabled={busy} type="file" accept="image/*" capture="environment"
+          onChange={e=>{attach(e.target.files);e.target.value=''}}/></label>
+        <textarea placeholder="Сообщение…" aria-label="Сообщение" disabled={busy} rows={1} maxLength={4000}
+          value={draft.text} onPaste={e=>{if(e.clipboardData.files.length){e.preventDefault();attach(e.clipboardData.files)}}}
+          onChange={e=>{update({...draft,text:e.target.value});typing(r.id)}}
+          onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&!e.shiftKey&&innerWidth>=768){e.preventDefault();void send()}}}/>
+        <button className="tm-primary" aria-label="Отправить" disabled={!online||busy||(!draft.text.trim()&&!draft.files.length)} onClick={send}><Send size={18}/></button>
+      </div>
+    </>}
+    {settings&&<Settings d={d} r={r} reload={reload} close={()=>show(false)}/>}
+  </section>
+}
+
+export function ChatView({d,rooms,reload,drafts,compose}:{rooms:Room[];compose:()=>void;drafts:Map<string,Draft>}&Props){
+  const [params]=useSearchParams()
+  const id=params.get('room'),jump=Number(params.get('seq'))
+  const [q,search]=useState('')
+  const {person}=lookup(d)
+  const room=rooms.find(r=>id===r.id)
+  const visible=rooms.filter(r=>normal([r.title,...r.users.map(person).map(p=>p?.name)].join(' ')).includes(normal(q)))
+  return <div className={'tm-conversations tm-panel '+(id?'tm-selected':'')}>
+    <div className="tm-index">
+      <div className="tm-tabs"><button aria-pressed>Команда</button><Link to="/admin/chat">Другие чаты</Link></div>
+      <SearchBox value={q} onChange={search} placeholder="Чат или участник"/>
+      {!visible.length&&<div className="tm-empty">{q?'Чаты не найдены':'Пока нет переписки'}<button className="tm-soft" onClick={compose}>Начать диалог</button></div>}
+      {visible.map(r=>{
+        const peer=person(r.users.find(i=>i!==d.me)||null)
+        return <Link key={r.id} className="tm-line tm-room" to={linkTo(r.id)} data-selected={id===r.id}>
+          {!r.group&&peer?<Face p={peer}/>:<span className="tm-face"><Users size={19}/></span>}
+          <span><b>{r.title||peer?.name||'Диалог'}</b><small>{r.preview}</small></span>
+          <span><small>{day(r.updated)===now()?time(r.updated):day(r.updated).slice(0,5)}</small>
+            {!!r.unread&&<em>{r.unread}</em>}{r.muted&&<BellOff size={14}/>}</span>
+        </Link>
+      })}
+    </div>
+    {room?<Dialogue key={room.period+':'+jump} r={room} reload={reload} d={d} drafts={drafts} jump={jump}/>:
+      <div className="tm-empty tm-placeholder">{id?'Чат недоступен':'Выберите диалог или начните новый'}
+        {id?<Link className="tm-soft" to={chats}>Назад к чатам</Link>:<button className="tm-primary" onClick={compose}>Новый чат</button>}</div>}
+  </div>
+}
