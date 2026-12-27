@@ -318,9 +318,15 @@ export async function fetchTaskMessages(id: string): Promise<TaskMessageData[]> 
   return res.data;
 }
 
-export async function fetchTaskChats(search?: string): Promise<TaskChatData[]> {
+export const TASK_CHAT_PAGE_SIZE = 50;
+
+export async function markAllTaskChatsRead(): Promise<void> {
+  await apiClient.post('/tasks/task-chats/read-all');
+}
+
+export async function fetchTaskChats(search?: string, unreadOnly = false, offset = 0): Promise<TaskChatData[]> {
   const res = await apiClient.get<TaskChatData[]>('/tasks/task-chats', {
-    params: search ? { search } : undefined,
+    params: { search, unread_only: unreadOnly, offset, limit: TASK_CHAT_PAGE_SIZE },
   });
   return res.data;
 }

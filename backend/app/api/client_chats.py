@@ -13,10 +13,8 @@ from app.models.individual import Individual
 from app.models.individual import IndividualEvent as Event
 from app.models.individual import IndividualRead as Read
 from app.models.partner import Partner
-from app.models.task import Task
-from app.models.task_workspace import TaskMessage, TaskReadState
 from app.models.user import User
-from app.services.task_service import _manager_scope
+from app.services.task_service import unread_task_messages
 
 router = APIRouter(prefix="/admin/client-chats", tags=["client-chats"], dependencies=[Depends(no_cache)])
 KINDS = ("message", "chat_file")
@@ -47,17 +45,8 @@ def unread(user):
 @router.get("/counts")
 async def counts(db: DB, user: Admin):
     # Do not download room lists, message bodies or personal details for navigation.
-    tasks = (
-        select(func.count())
-        .select_from(TaskMessage)
-        .join(Task, Task.id == TaskMessage.task_id)
-        .outerjoin(TaskReadState, and_(TaskReadState.task_id == Task.id, TaskReadState.user_id == user.id))
-        .where(
-            TaskMessage.deleted_at.is_(None),
-            or_(TaskMessage.author_id.is_(None), TaskMessage.author_id != user.id),
-            or_(TaskReadState.last_read_at.is_(None), TaskMessage.created_at > TaskReadState.last_read_at),
-        )
-    )
+    unread_tasks = unread_task_messages(user.id, None if user.is_super_admin else str(user.id))
+    tasks = select(func.count()).select_from(unread_tasks.subquery())
     rooms = (
         select(func.count())
         .select_from(ChatMessage)
@@ -65,7 +54,6 @@ async def counts(db: DB, user: Admin):
         .where(ChatMessage.sender_type == "user", ChatMessage.deleted_at.is_(None))
     )
     if not user.is_super_admin:
-        tasks = tasks.where(_manager_scope(str(user.id)))
         rooms = rooms.join(Partner, Partner.id == ChatRoom.partner_id).where(
             Partner.manager_user_id == user.id, Partner.deleted_at.is_(None)
         )

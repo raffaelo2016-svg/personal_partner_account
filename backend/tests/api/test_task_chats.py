@@ -198,3 +198,104 @@ class TestTaskChats:
         chats = (await client.get("/api/v1/tasks/task-chats", headers=auth(people["admin_token"]))).json()
         fresh = next(chat for chat in chats if chat["task_id"] == task_id)
         assert fresh["unread_count"] == 0
+
+    async def test_unread_first_before_limit_and_search(self, client: AsyncClient, people):
+        headers = auth(people["admin_token"])
+        url = "/api/v1/tasks/task-chats"
+        fresh = people["task_ids"]["fresh"]
+        old = people["task_ids"]["discussed"]
+        assert (await client.get(f"/api/v1/tasks/{fresh}/messages", headers=headers)).status_code == 200
+        for offset, expected in enumerate([old, fresh]):
+            page = await client.get(url, headers=headers, params={"limit": 1, "offset": offset})
+            assert [row["task_id"] for row in page.json()] == [expected]
+        filtered = await client.get(url, headers=headers, params={"unread_only": True, "search": "Своя"})
+        assert [row["task_id"] for row in filtered.json()] == [old]
+        assert (await client.get(url, headers=headers, params={"unread_only": True, "search": "Свежая"})).json() == []
+
+    async def test_read_all_personal_scoped_idempotent(self, client: AsyncClient, people):
+        from uuid import UUID
+
+        from sqlalchemy import select
+
+        from app.models.task_workspace import TaskMessage, TaskReadState
+        from tests.conftest import async_session_test
+
+        headers = auth(people["admin_token"])
+        url = "/api/v1/tasks/task-chats"
+        counts = "/api/v1/admin/client-chats/counts"
+        ids = people["task_ids"]
+        denied = await client.post(url + "/read-all", headers=auth(people["partner_token"]))
+        assert denied.status_code == 403
+        assert (await client.get(counts, headers=headers)).json()["tasks"] == 2
+        for _ in range(2):
+            assert (await client.post(url + "/read-all", headers=headers)).status_code == 204
+        assert (await client.get(url, headers=headers, params={"unread_only": True})).json() == []
+        assert (await client.get(counts, headers=headers)).json()["tasks"] == 0
+        async with async_session_test() as session:
+            states = (await session.scalars(select(TaskReadState))).all()
+            assert {str(row.task_id) for row in states} == {ids["fresh"], ids["discussed"]}
+            assert len(states) == 2
+            admin = states[0].user_id
+            task = UUID(ids["discussed"])
+            session.add_all(
+                [
+                    TaskMessage(task_id=task, author_id=None, text="Новое входящее", created_at=datetime.now(UTC)),
+                    TaskMessage(task_id=task, author_id=admin, text="Моё", created_at=datetime.now(UTC)),
+                    TaskMessage(task_id=task, author_id=None, text="Удалено", deleted_at=datetime.now(UTC)),
+                ]
+            )
+            await session.commit()
+        assert (await client.get(counts, headers=headers)).json()["tasks"] == 1
+        rows = (await client.get(url, headers=headers, params={"unread_only": True})).json()
+        assert [(row["task_id"], row["unread_count"]) for row in rows] == [(ids["discussed"], 1)]
+        assert (await client.post(url + "/read-all", headers=headers)).status_code == 204
+        assert (await client.get(counts, headers=headers)).json()["tasks"] == 0
+
+    async def test_old_unread_survives_fifty_newer_chats(self, client: AsyncClient, people):
+        from uuid import UUID
+
+        from app.models.task import Task
+        from app.models.task_workspace import TaskMessage
+        from tests.conftest import async_session_test
+
+        headers = auth(people["admin_token"])
+        url = "/api/v1/tasks/task-chats"
+        old = people["task_ids"]["discussed"]
+        async with async_session_test() as session:
+            existing = await session.get(Task, UUID(old))
+            now = datetime.now(UTC)
+            # The admin's own newer messages are already read. The older thread has 69 incoming.
+            newer = [
+                Task(
+                    partner_id=existing.partner_id,
+                    title=f"Чат {i}",
+                    status="pending",
+                    assigned_to="partner",
+                    created_by=existing.created_by,
+                )
+                for i in range(50)
+            ]
+            session.add_all(newer)
+            await session.flush()
+            session.add_all(
+                [
+                    TaskMessage(task_id=task.id, author_id=existing.created_by, text="Ответ", created_at=now)
+                    for task in newer
+                ]
+            )
+            session.add_all(
+                [
+                    TaskMessage(task_id=existing.id, author_id=None, text="Вопрос", created_at=now - timedelta(days=3))
+                    for _ in range(68)
+                ]
+            )
+            await session.commit()
+
+        first = (await client.get(url, headers=headers)).json()
+        second = (await client.get(url, headers=headers, params={"offset": 50})).json()
+        assert len(first) == 50
+        assert len({row["task_id"] for row in first + second}) == 52
+        assert first[1]["task_id"] == old
+        unread = (await client.get(url, headers=headers, params={"unread_only": True})).json()
+        assert [row["unread_count"] for row in unread] == [1, 69]
+        assert (await client.get("/api/v1/admin/client-chats/counts", headers=headers)).json()["tasks"] == 70

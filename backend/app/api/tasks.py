@@ -43,6 +43,7 @@ from app.services.task_service import (
     list_task_managers,
     list_task_messages,
     list_tasks,
+    mark_task_chats_read,
     resend_task_message,
     retry_task_bitrix_sync,
     review_task,
@@ -261,6 +262,8 @@ async def task_managers_endpoint(
 async def task_chats_endpoint(
     search: str | None = Query(None, max_length=100),  # noqa: B008
     limit: int = Query(50, ge=1, le=200),  # noqa: B008
+    offset: int = Query(0, ge=0),  # noqa: B008
+    unread_only: bool = False,
     db: AsyncSession = Depends(get_db),  # noqa: B008
     current_user: User = Depends(get_current_user),  # noqa: B008
 ):
@@ -277,7 +280,21 @@ async def task_chats_endpoint(
         search=search,
         user_id=str(current_user.id),
         limit=limit,
+        offset=offset,
+        unread_only=unread_only,
     )
+
+
+@router.post("/task-chats/read-all", status_code=204)
+async def read_all_task_chats_endpoint(
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user: User = Depends(get_current_user),  # noqa: B008
+):
+    if current_user.role not in ("admin", "super_admin"):
+        raise HTTPException(status_code=403, detail="Access denied")
+    await mark_task_chats_read(db, user_id=current_user.id, manager_id=_manager_scope(current_user, None))
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/{task_id}", response_model=TaskDetailRead, dependencies=[Depends(require_task_access)])

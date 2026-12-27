@@ -17,6 +17,8 @@ const chatApi = vi.hoisted(() => ({
 const chatWs = vi.hoisted(() => ({ clearWsMessages: vi.fn() }));
 
 const tasksApi = vi.hoisted(() => ({
+  TASK_CHAT_PAGE_SIZE: 50,
+  markAllTaskChatsRead: vi.fn(),
   fetchTaskChats: vi.fn(),
   fetchTaskMessages: vi.fn(),
   sendTaskMessage: vi.fn(),
@@ -239,6 +241,62 @@ describe('AdminChat: вкладка «Чаты задач»', () => {
     // Вкладка задач не запрашивает чаты с партнёрами повторно и не открывает комнату.
     expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText('Вы: Сейчас отправлю')).toBeInTheDocument();
+  });
+
+  it('фильтрует все страницы и возвращает полный список', async () => {
+    tasksApi.fetchTaskChats.mockResolvedValueOnce(taskChats).mockResolvedValueOnce([taskChats[0]]);
+    renderChat('/admin/chat?tab=tasks');
+    const filter = await screen.findByRole('button', { name: 'Только непрочитанные' });
+    expect(await screen.findByText('Собрать документы')).toBeInTheDocument();
+    fireEvent.click(filter);
+    await waitFor(() => expect(tasksApi.fetchTaskChats).toHaveBeenCalledWith(undefined, true, 0));
+    expect(await screen.findByText('Позвонить клиенту')).toBeInTheDocument();
+    expect(screen.queryByText('Собрать документы')).not.toBeInTheDocument();
+    expect(filter).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(filter);
+    expect(await screen.findByText('Собрать документы')).toBeInTheDocument();
+  });
+
+  it('автоматически загружает следующую страницу, не открывая чаты', async () => {
+    let intersect = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = () => callback([{ isIntersecting: true }]);
+      }
+      observe() {}
+      disconnect = disconnect;
+    });
+    try {
+      const page = Array.from({ length: 50 }, (_, i) => ({ ...taskChats[0], task_id: String(i), title: 'Чат ' + i }));
+      tasksApi.fetchTaskChats.mockResolvedValueOnce(page).mockResolvedValueOnce([page[49], taskChats[1]]);
+      renderChat('/admin/chat?tab=tasks');
+      expect(await screen.findByText('Показать ещё')).toBeInTheDocument();
+      act(() => intersect());
+      expect(await screen.findByText('Собрать документы')).toBeInTheDocument();
+      expect(tasksApi.fetchTaskChats).toHaveBeenCalledWith(undefined, false, 50);
+      expect(screen.getAllByText('Чат 49')).toHaveLength(1);
+      expect(screen.queryByText('Показать ещё')).not.toBeInTheDocument();
+      expect(tasksApi.fetchTaskMessages).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('требует подтверждения и обновляет список после прочтения', async () => {
+    tasksApi.markAllTaskChatsRead.mockResolvedValue(undefined);
+    renderChat('/admin/chat?tab=tasks');
+    await screen.findByText('Позвонить клиенту');
+    const read = screen.getByRole('button', { name: 'Прочитать всё' });
+    fireEvent.click(read);
+    fireEvent.click(await screen.findByRole('button', { name: 'Отмена' }));
+    expect(tasksApi.markAllTaskChatsRead).not.toHaveBeenCalled();
+    tasksApi.fetchTaskChats.mockResolvedValue(taskChats.map(chat => ({ ...chat, unread_count: 0 })));
+    fireEvent.click(read);
+    fireEvent.click(await screen.findByRole('button', { name: 'Отметить прочитанными' }));
+    await waitFor(() => expect(tasksApi.markAllTaskChatsRead).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(read).toBeDisabled());
+    expect(screen.queryByText('2')).not.toBeInTheDocument();
   });
 
   it('открывает переписку задачи в правой колонке', async () => {
