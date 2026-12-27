@@ -42,6 +42,7 @@ import { quoteFromReply, toQuotePayload, type QuoteView } from '../utils/quote';
 import { revealQuotedMessage } from '../utils/quoteNavigation';
 import { formatTaskDeadline, isTaskOverdue } from '../utils/taskDeadline';
 import { isFinalTaskStatus, taskStatusLabel } from '../utils/taskStatus';
+import ChatStamp from '../components/ChatStamp';
 import { formatDateTime } from '../utils/formatDate';
 import { formatFileSize } from '../utils/files';
 
@@ -153,6 +154,7 @@ function eventIcon(event: TaskEventData) {
 
 function MessageBubble({
   message,
+  isAdmin,
   chatLinked,
   canResend,
   onResend,
@@ -160,6 +162,7 @@ function MessageBubble({
   onNavigateQuote,
 }: {
   message: TaskMessageData;
+  isAdmin: boolean;
   chatLinked: boolean;
   canResend: boolean;
   onResend: (messageId: string) => void;
@@ -179,9 +182,11 @@ function MessageBubble({
       className={`flex ${message.is_mine ? 'justify-end' : 'justify-start'}`}
     >
       <div className={`max-w-[85%] ${message.is_mine ? 'items-end' : 'items-start'} flex flex-col gap-1`}>
-        <div className="flex items-baseline gap-2 px-1">
+        <div className={isAdmin ? 'flex flex-wrap items-baseline gap-x-2 px-1' : 'flex items-baseline gap-2 px-1'}>
           <span className="text-xs font-semibold text-gray-700">{message.author_name}</span>
-          <span className="text-[10px] text-gray-400">{formatDateTime(message.created_at).slice(-5)}</span>
+          <span className="text-[10px] text-gray-400">
+            {isAdmin ? <ChatStamp iso={message.created_at} /> : formatDateTime(message.created_at).slice(-5)}
+          </span>
         </div>
         <div
           className={`rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
@@ -892,6 +897,7 @@ export default function TaskDetail() {
                 <MessageBubble
                   key={message.id}
                   message={message}
+                  isAdmin={Boolean(task?.permissions?.is_admin)}
                   chatLinked={Boolean(task?.bitrix_task_id)}
                   canResend={message.is_mine || Boolean(task?.permissions?.is_admin)}
                   resending={resendMessage.isPending && resendMessage.variables === message.id}

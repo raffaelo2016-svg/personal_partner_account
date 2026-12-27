@@ -147,6 +147,7 @@ describe('ChatSearchPanel', () => {
       expect(chatApi.searchAdminChatMessages).toHaveBeenCalledWith('room-1', 'клиент', { limit: 30 }),
     );
     expect(chatApi.searchChatMessages).not.toHaveBeenCalled();
+    expect(await screen.findByText('11.12.2026, 09:00')).toBeVisible();
   });
 
   it('совпадение по названию файла видно в карточке', async () => {

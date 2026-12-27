@@ -7,6 +7,7 @@ export interface ChatRoomData {
   type: string;
   created_at: string;
   last_message?: string | null;
+  last_message_at?: string | null;
   unread_count: number;
   partner_name?: string | null;
   partner_avatar_url?: string | null;

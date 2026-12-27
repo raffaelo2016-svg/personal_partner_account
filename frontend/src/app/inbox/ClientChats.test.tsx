@@ -41,6 +41,7 @@ it('keeps the mobile list unread, accepts a case number and isolates drafts betw
   expect(screen.queryByText(boris.name)).toBeNull();
   fireEvent.click(screen.getByText(anna.name));
   await screen.findByText('Текст обращения');
+  expect(screen.getByText('12.12.2026, 15:00')).toBeVisible();
   expect(api.put).toHaveBeenCalledWith(base+'/a/read/entry');
   expect(screen.getByRole('link',{name:'Карточка дела'})).toHaveAttribute('href','/admin/clients/case-a');
   fireEvent.change(screen.getByLabelText('Сообщение'),{target:{value:'Черновик'}});

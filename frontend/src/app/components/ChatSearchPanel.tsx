@@ -14,6 +14,7 @@ import {
   groupSearchResults,
   splitByMatches,
 } from '../utils/chatSearch';
+import ChatStamp from './ChatStamp';
 import { formatTime } from '@/app/utils/formatDate';
 import Avatar from './Avatar';
 
@@ -279,7 +280,7 @@ export default function ChatSearchPanel({
                         />
                         <span className="truncate text-xs text-gray-500">{senderLabel(message, scope)}</span>
                         <span className="ml-auto shrink-0 text-[11px] text-gray-400">
-                          {formatTime(message.created_at, timezone)}
+                          {scope === 'admin' ? <ChatStamp iso={message.created_at} zone={timezone} /> : formatTime(message.created_at, timezone)}
                         </span>
                       </span>
                       {text ? (
