@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+from uuid import UUID
 
 from pydantic_settings import BaseSettings
 
@@ -11,6 +13,13 @@ _INSECURE_DEFAULTS = {
 
 
 class Settings(BaseSettings):
+    TEAM_ENABLED: bool = False
+    TEAM_EXCLUDED_USER_IDS: frozenset[UUID] = frozenset()
+    TEAM_PUSH_PUBLIC: str = ""
+    TEAM_PUSH_PUBLIC_FILE: str = ""
+    TEAM_PUSH_PRIVATE: str = ""
+    TEAM_PUSH_CONTACT: str = ""
+
     DATABASE_URL: str = "postgresql+asyncpg://app:secret@localhost:5432/partner_cabinet"
     DB_PASSWORD: str = "secret"
 
@@ -212,6 +221,10 @@ class Settings(BaseSettings):
 
 settings = Settings()
 settings.validate_production_secrets()
+if settings.TEAM_ENABLED and settings.TEAM_PUSH_PUBLIC_FILE:
+    settings.TEAM_PUSH_PUBLIC = Path(settings.TEAM_PUSH_PUBLIC_FILE).read_text().strip()
+    if len(settings.TEAM_PUSH_PUBLIC) != 87:
+        raise RuntimeError("Invalid team push public key")
 # Fail fast on bad CORS_ORIGINS / ALLOWED_HOSTS — parse once at boot.
 _ = settings.cors_origins_list
 _ = settings.allowed_hosts_list

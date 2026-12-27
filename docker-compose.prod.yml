@@ -52,6 +52,8 @@ services:
 
   backend:
     build: ./backend
+    volumes:
+      - team_public:/var/lib/team-public:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -71,6 +73,8 @@ services:
       COOKIE_SECURE: "true"
       COOKIE_SAMESITE: lax
       PUBLIC_APP_URL: https://finzdorovie.ru
+      TEAM_ENABLED: "${TEAM_ENABLED:-true}"
+      TEAM_PUSH_PUBLIC_FILE: /var/lib/team-public/key
       # Временно: у агента VL8NCDEP (Масальский) ссылка ведёт на его лендинг,
       # пока не появилась страница партнёрства на основном сайте. Код в ссылке
       # обязателен — по нему заявка на лендинге помечается его кодом.
@@ -97,6 +101,35 @@ services:
     networks:
       - private
       - public
+    restart: always
+
+  team-push:
+    build:
+      context: ./backend
+      target: team-push
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      ENVIRONMENT: production
+      COOKIE_SECURE: "true"
+      TEAM_ENABLED: "${TEAM_ENABLED:-true}"
+      TEAM_PUSH_PUBLIC_FILE: /var/lib/team-public/key
+      TEAM_PUSH_PRIVATE: /var/lib/team-private/vapid.pem
+      TEAM_PUSH_CONTACT: https://finzdorovie.ru
+      DATABASE_URL: postgresql+asyncpg://app:${DB_PASSWORD}@db:5432/partner_cabinet
+    volumes:
+      - team_private:/var/lib/team-private
+      - team_public:/var/lib/team-public
+    command: ["python", "-m", "app.services.team_push"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.stat('/tmp/push-ready').st_mtime < 90"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    networks: [private, public]
     restart: always
 
   celery:
@@ -146,6 +179,8 @@ services:
     restart: always
 
 volumes:
+  team_private:
+  team_public:
   pgdata:
   redisdata:
   miniodata:

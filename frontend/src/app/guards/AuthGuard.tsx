@@ -76,7 +76,9 @@ export default function AuthGuard() {
 
   if (!accessToken || !user) {
     const next = /^\/dashboard\/news\/[a-f\d-]{36}$/.test(location.pathname) ? location.pathname : null;
-    return <Navigate to="/login" replace state={next ? { newsPath: next } : null} />;
+    const teamPath = ['/admin/team', '/admin/chat/team'].includes(location.pathname)
+      ? location.pathname + location.search : undefined;
+    return <Navigate to="/login" replace state={teamPath ? { teamPath } : next ? { newsPath: next } : null} />;
   }
 
   return <Outlet />;

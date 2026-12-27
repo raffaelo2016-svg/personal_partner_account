@@ -140,7 +140,7 @@ export default function AdminAdmins() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(() => new URLSearchParams(window.location.search).get('invite') === '1');
   const [inviteForm, setInviteForm] = useState<{ email: string; role: AdminRole; ttl: number }>({
     email: '',
     role: 'admin',

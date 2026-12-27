@@ -1,4 +1,5 @@
 import { createBrowserRouter, Navigate } from 'react-router';
+import { enabled as teamEnabled } from './team/core';
 import AuthGuard from './guards/AuthGuard';
 import RoleGuard from './guards/RoleGuard';
 import Layout from './pages/Layout';
@@ -128,6 +129,9 @@ export const router = createBrowserRouter([
           { path: 'bitrix-attention', lazy: lazyPage(() => import('./pages/AdminBitrixAttention')) },
           { path: 'transactions', lazy: lazyPage(() => import('./pages/AdminTransactions')) },
           { path: 'chat', lazy: lazyPage(() => import('./pages/AdminChat')) },
+          ...(teamEnabled ? ['team', 'chat/team'].map(path => ({
+            path, lazy: lazyPage(() => import('./team/TeamPage')),
+          })) : []),
           { path: 'documents-inbox', lazy: lazyPage(() => import('./pages/AdminChatDocuments')) },
           { path: 'news', lazy: lazyPage(() => import('./pages/AdminNews')) },
           { path: 'emoji', lazy: lazyPage(() => import('./pages/AdminEmoji')) },

@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.api import team, team_chat, team_push
 from app.api.admin_access import router as admin_access_router
 from app.api.admin_agents import router as admin_agents_router
 from app.api.admin_analytics import router as admin_analytics_router
@@ -52,6 +53,7 @@ from app.core.exceptions import AppException
 from app.core.integration_errors import PROBLEM_JSON, IntegrationApiError
 from app.core.rate_limit import limiter
 from app.database import engine
+from app.services import team_live
 from app.services.bitrix_task_integration import IntegrationError
 
 # ── Logging setup ─────────────────────────────────────────────────
@@ -389,6 +391,9 @@ app.include_router(auth_router, prefix="/api/v1")
 app.include_router(bitrix24_integration_router, prefix="/api/v1")
 app.include_router(chat_router, prefix="/api/v1")
 app.include_router(ws_chat_router)
+if settings.TEAM_ENABLED:
+    for module in (team, team_chat, team_push, team_live):
+        app.include_router(module.router, prefix="/api/v1")
 app.include_router(clients_router, prefix="/api/v1")
 app.include_router(dashboard_router, prefix="/api/v1")
 app.include_router(files_router, prefix="/api/v1")

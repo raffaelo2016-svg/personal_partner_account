@@ -1,0 +1,96 @@
+"""Isolated delivery worker. Run with python -m app.services.team_push."""
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import structlog
+from sqlalchemy import select
+
+from app.config import settings
+from app.database import async_session
+from app.models.team import Delivery, Device, Member, Post, Staff
+from app.models.user import User
+from app.services.team import allowed
+
+log = structlog.get_logger()
+
+
+async def deliver(db, send):
+    now = datetime.now(UTC)
+    job = await db.scalar(
+        select(Delivery).where(Delivery.due <= now).order_by(Delivery.due).limit(1).with_for_update(skip_locked=True)
+    )
+    if not job:
+        return False
+    device = await db.get(Device, job.device)
+    post = await db.get(Post, job.post)
+    if not device or not post:
+        await db.delete(job)
+        return True
+    uid = device.user_id
+    member = await db.scalar(
+        select(Member).where(
+            Member.user_id == uid,
+            Member.thread == post.thread,
+            Member.end.is_(None),
+            Member.start <= post.seq,
+            Member.seen < post.seq,
+            Member.muted.is_(False),
+        )
+    )
+    staff = await db.get(Staff, uid)
+    if member and allowed(await db.get(User, uid)) and not (staff and staff.presence == "dnd"):
+        payload = dict(
+            event=str(post.id),
+            user=str(uid),
+            room=str(post.thread),
+            seq=post.seq,
+            silent=device.silent,
+            body=(post.body[:90] if device.preview else "") or "Новое сообщение",
+        )
+        try:
+            await asyncio.to_thread(
+                send,
+                subscription_info={"endpoint": device.endpoint, "keys": device.keys},
+                data=json.dumps(payload, ensure_ascii=False),
+                vapid_private_key=settings.TEAM_PUSH_PRIVATE,
+                vapid_claims={"sub": settings.TEAM_PUSH_CONTACT},
+                ttl=1800,
+                timeout=8,
+            )
+        except Exception as exc:
+            code = getattr(getattr(exc, "response", None), "status_code", None)
+            log.warning("team_push_failed", status=code)
+            if code in (404, 410):
+                await db.delete(device)
+            elif job.attempts < 4:
+                job.attempts += 1
+                job.due = now + timedelta(seconds=5**job.attempts)
+                return True
+    await db.delete(job)
+    return True
+
+
+async def run():
+    ready = Path("/tmp/push-ready")
+    while not settings.TEAM_ENABLED:
+        ready.touch()
+        await asyncio.sleep(30)
+    if not all(
+        [settings.TEAM_ENABLED, settings.TEAM_PUSH_PUBLIC, settings.TEAM_PUSH_PRIVATE, settings.TEAM_PUSH_CONTACT]
+    ):
+        raise SystemExit("Уведомления команды отключены или не настроены")
+    from pywebpush import webpush
+
+    while True:
+        async with async_session.begin() as db:
+            sent = await deliver(db, webpush)
+        ready.touch()
+        if not sent:
+            await asyncio.sleep(0.5)
+
+
+if __name__ == "__main__":
+    asyncio.run(run())

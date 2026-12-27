@@ -141,7 +141,11 @@ apiClient.interceptors.response.use(
         );
       } catch { /* best-effort server-side revoke */ }
       useAuthStore.getState().logout();
-      window.location.href = '/login';
+      if (['/admin/team', '/admin/chat/team'].includes(window.location.pathname)) {
+        window.location.reload();
+      } else {
+        window.location.href = '/login';
+      }
       return Promise.reject(error);
     } finally {
       isRefreshing = false;
