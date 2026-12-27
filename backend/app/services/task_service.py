@@ -1043,30 +1043,80 @@ async def list_tasks(
     return items, total
 
 
+def unread_task_messages(user_id: uuid.UUID, manager_id: str | None):
+    """Same visible incoming messages for the badge, chat list and bulk receipt."""
+    query = (
+        select(TaskMessage.task_id, TaskMessage.created_at)
+        .join(Task, Task.id == TaskMessage.task_id)
+        .outerjoin(TaskReadState, and_(TaskReadState.task_id == Task.id, TaskReadState.user_id == user_id))
+        .where(
+            TaskMessage.deleted_at.is_(None),
+            or_(TaskMessage.author_id.is_(None), TaskMessage.author_id != user_id),
+            or_(TaskReadState.last_read_at.is_(None), TaskMessage.created_at > TaskReadState.last_read_at),
+        )
+    )
+    return query.where(_manager_scope(manager_id)) if manager_id else query
+
+
+async def mark_task_chats_read(session: AsyncSession, *, user_id: uuid.UUID, manager_id: str | None) -> None:
+    # Only advance to messages in this snapshot. Never overwrite a newer individual receipt.
+    unread = unread_task_messages(user_id, manager_id).subquery()
+    rows = (
+        await session.execute(select(unread.c.task_id, func.max(unread.c.created_at)).group_by(unread.c.task_id))
+    ).all()
+    insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else pg_insert
+    for start in range(0, len(rows), 200):
+        stmt = insert(TaskReadState).values(
+            [
+                {"id": uuid.uuid4(), "user_id": user_id, "task_id": task_id, "last_read_at": latest}
+                for task_id, latest in rows[start : start + 200]
+            ]
+        )
+        await session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[TaskReadState.user_id, TaskReadState.task_id],
+                set_={"last_read_at": stmt.excluded.last_read_at},
+                where=TaskReadState.last_read_at < stmt.excluded.last_read_at,
+            )
+        )
+
+
 async def list_task_chats(
     session: AsyncSession,
     *,
     manager_id: str | None = None,
     partner_id: str | None = None,
     search: str | None = None,
-    user_id: str | None = None,
+    user_id: str,
     limit: int = 50,
+    offset: int = 0,
+    unread_only: bool = False,
 ) -> list[TaskChatRead]:
-    """Список «Чаты задач»: только задачи, где уже есть переписка.
-
-    Одна строка — одна задача с последним сообщением обсуждения. Порядок —
-    по времени последнего сообщения, свежие сверху, как в мессенджере.
-    """
-    last_message_at = (
+    """Group unread tasks before pagination, then sort each group by recent activity."""
+    unread = unread_task_messages(_as_uuid(user_id), manager_id).subquery()
+    counts = select(unread.c.task_id, func.count().label("amount")).group_by(unread.c.task_id).subquery()
+    latest = (
         select(
-            TaskMessage.task_id.label("task_id"),
-            func.max(TaskMessage.created_at).label("last_at"),
+            TaskMessage.id,
+            func.row_number()
+            .over(
+                partition_by=TaskMessage.task_id,
+                order_by=(TaskMessage.created_at.desc(), TaskMessage.id.desc()),
+            )
+            .label("position"),
         )
         .where(TaskMessage.deleted_at.is_(None))
-        .group_by(TaskMessage.task_id)
         .subquery()
     )
-    query = select(Task).join(last_message_at, last_message_at.c.task_id == Task.id).options(*_task_relationships())
+    query = (
+        select(Task, TaskMessage, func.coalesce(counts.c.amount, 0))
+        .join_from(Task, TaskMessage, TaskMessage.task_id == Task.id)
+        .join(latest, and_(latest.c.id == TaskMessage.id, latest.c.position == 1))
+        .outerjoin(counts, counts.c.task_id == Task.id)
+        .options(selectinload(Task.client), selectinload(Task.partner), selectinload(TaskMessage.author))
+    )
+    if unread_only:
+        query = query.where(counts.c.amount.is_not(None))
     if partner_id:
         query = query.where(_partner_scope(partner_id))
     if manager_id:
@@ -1080,24 +1130,12 @@ async def list_task_chats(
                 Task.partner.has(Partner.company_name.ilike(pattern)),
             )
         )
-    rows = (await session.execute(query.order_by(last_message_at.c.last_at.desc()).limit(limit))).scalars().all()
-
+    query = query.order_by(counts.c.amount.is_not(None).desc(), TaskMessage.created_at.desc(), Task.id.desc())
+    rows = (await session.execute(query.offset(offset).limit(limit))).all()
+    names = await _author_names(session, messages=[message for _, message, _ in rows])
     chats: list[TaskChatRead] = []
-    for task in rows:
-        message = (
-            await session.execute(
-                select(TaskMessage)
-                .options(selectinload(TaskMessage.author))
-                .where(TaskMessage.task_id == task.id, TaskMessage.deleted_at.is_(None))
-                .order_by(TaskMessage.created_at.desc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if message is None:
-            continue
-        names = await _author_names(session, messages=[message])
-        preview = _message_to_read(message, user_id=user_id or "", names=names)
-        _, _, unread_count = await _task_counts(session, task.id, user_id)
+    for task, message, unread_count in rows:
+        preview = _message_to_read(message, user_id=user_id, names=names)
         client = task.__dict__.get("client")
         partner = task.__dict__.get("partner")
         chats.append(
