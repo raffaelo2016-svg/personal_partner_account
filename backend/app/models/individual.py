@@ -48,3 +48,21 @@ class IndividualEvent(Base, TimestampMixin):
     request_id: Mapped[uuid.UUID | None]
     due: Mapped[date | None]
     nonce: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+
+
+class IndividualRead(Base):
+    __tablename__ = "individual_reads"
+    person_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("individuals.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    event_id: Mapped[uuid.UUID]
+
+
+class IndividualDelivery(Base):
+    __tablename__ = "individual_deliveries"
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("individual_events.id", ondelete="CASCADE"), primary_key=True
+    )
+    device: Mapped[uuid.UUID] = mapped_column(ForeignKey("team_devices.id", ondelete="CASCADE"), primary_key=True)
+    attempts: Mapped[int] = mapped_column(default=0)
+    due: Mapped[datetime] = mapped_column(UTCDateTime, index=True)

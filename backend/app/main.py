@@ -31,6 +31,7 @@ from app.api.arbitration_managers import router as arbitration_managers_router
 from app.api.auth import router as auth_router
 from app.api.bitrix24_integration import router as bitrix24_integration_router
 from app.api.chat import router as chat_router
+from app.api.client_chats import router as client_chats_router
 from app.api.clients import router as clients_router
 from app.api.dashboard import router as dashboard_router
 from app.api.emoji import router as emoji_router
@@ -408,6 +409,7 @@ app.include_router(profile_router, prefix="/api/v1")
 app.include_router(emoji_router, prefix="/api/v1")
 app.include_router(admin_emoji_router, prefix="/api/v1")
 app.include_router(admin_clients_router, prefix="/api/v1")
+app.include_router(client_chats_router, prefix="/api/v1")
 app.include_router(individuals_router, prefix="/api/v1")
 app.include_router(arbitration_managers_router, prefix="/api/v1")
 app.include_router(admin_client_statuses_router, prefix="/api/v1")

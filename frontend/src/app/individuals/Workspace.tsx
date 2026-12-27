@@ -1,3 +1,4 @@
+import {ClientThread} from '../inbox/ClientChats';
 import {useState} from 'react';
 import {Link} from 'react-router';
 import {admin,portal,Terms,KV,Status,kind,stages,schedule,money,type Entry,type Person,useAction,Invite,date} from './shared';
@@ -29,15 +30,15 @@ export function Workspace({p,staff,update}:{p:Person;staff:boolean;update:()=>Pr
   const {data}=await http.get(apiPath+'/files/'+file.id,{responseType:'blob'});
   const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=file.text;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
  });
- const upload=(title:string,offer=false)=><form onSubmit={e=>{
+ const upload=(title:string,offer=false,chat=false)=><form onSubmit={e=>{
   e.preventDefault();const form=e.currentTarget;const body=new FormData(form);
-  void run(async()=>{await http.post(apiPath+'/files'+(offer?'?offer=true':''),body,{headers:{'Content-Type':undefined}});form.reset();await update()});
+  void run(async()=>{await http.post(apiPath+'/files'+(offer?'?offer=true':chat?'?chat=true':''),body,{headers:{'Content-Type':undefined}});form.reset();await update()});
  }}><label>{title}<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png" required/></label>
  <small>PDF, JPEG или PNG до 10 МБ. Файл увидят клиент и сотрудник.</small><button disabled={busy} className="iblue">Загрузить</button></form>;
  const compose=(action:string,label:string,title:string)=><form onSubmit={ev=>{
   ev.preventDefault();const form=ev.currentTarget;send(action,Object.fromEntries(new FormData(form)),form);
  }}><label>{label}<textarea name="text" required maxLength={3000} rows={3}/></label>{action==='request'&&<label>Предоставить до<input name="due" type="date" required/></label>}<button disabled={busy} className="iblue">{title}</button></form>;
- const events=(modes:string[])=>entries.filter(r=>!modes.length||modes.includes(r.kind)).map(r=><div className="ievent" key={r.id}><small>{new Date(r.when).toLocaleString('ru-RU')} · {r.staff?'Сотрудник':'Клиент'}</small><div>{r.text}</div>{r.due&&<small>До {date(r.due)}</small>}</div>);
+ const events=(modes:string[])=>entries.filter(r=>!modes.length||modes.includes(r.kind)).map(r=><div className="ievent" key={r.id}><small>{new Date(r.when).toLocaleString('ru-RU')} · {r.staff?'Сотрудник':'Клиент'}</small><div>{r.kind==='chat_file'?<button disabled={busy} onClick={()=>download(r)}>↓ {r.text}</button>:r.text}</div>{r.due&&<small>До {date(r.due)}</small>}</div>);
  const docs=files.map(r=>{
  const answer=entries.find(t=>t.reference===r.id&&['accept','return','activate'].includes(t.kind));
  return <div key={r.id} className="ievent"><small>{r.kind==='offer'?'Проект договора':r.staff?'От специалиста':'От клиента'} · {date(r.when)}</small>
@@ -81,7 +82,12 @@ export function Workspace({p,staff,update}:{p:Person;staff:boolean;update:()=>Pr
  {full&&terms}
  </div></div>}
  {tab==='Документы'&&open&&<div className="igrid"><section className="ipanel"><h2>Файлы</h2>{upload('Добавить документ')}{docs}</section><section className="ipanel"><h2>Запросы</h2>{staff&&compose('request','Что предоставить','Запросить документ')}{events(['request','accept','return'])}</section></div>}
- {tab==='Сообщения'&&open&&<section className="ipanel"><h2>{staff?p.name:p.owner}</h2>{compose('message','Сообщение','Отправить')}{events(['message'])}</section>}
+ {tab==='Сообщения'&&open&&(staff?<section className="ci-card">
+ <div className="ci-header"><b>{p.name}</b><Link to={'/admin/chat/clients?person='+p.id}>В чаты ↗</Link></div>
+ <ClientThread key={p.id} id={p.id} name={p.name}/>
+ </section>:<section className="ipanel"><h2>{p.owner}</h2>{compose('message','Сообщение','Отправить')}
+ <details><summary>Прикрепить файл</summary>{upload('Вложение',false,true)}</details>
+ {events(['message','chat_file'])}</section>)}
  {tab==='Договор и платежи'&&full&&<div className="igrid"><div>{terms}</div><section className="ipanel"><h2>История поступлений</h2>
  {staff&&superAdmin&&active&&p.paid<p.price&&<form onSubmit={ev=>{ev.preventDefault();const form=ev.currentTarget;const amount=Number(new FormData(form).get('amount'));if(confirm('Подтверждаете получение '+money(amount)+'?'))send('payment',{amount},form)}}>
  <label>Получено, ₽<input type="number" required min={1} max={p.price-p.paid} name="amount"/></label><small>Только учёт уже поступивших средств по договору.</small><button disabled={busy}>Зарегистрировать платёж</button></form>}

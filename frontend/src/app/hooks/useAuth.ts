@@ -35,7 +35,7 @@ export function useLogin() {
       const toNews = data.user.role === 'partner' && typeof newsPath === 'string'
         && /^\/dashboard\/news\/[a-f\d-]{36}$/.test(newsPath);
       const team = state?.teamPath;
-      const resume = isAdmin && typeof team === 'string' && /^\/admin\/(chat\/)?team(\?[^#]*)?$/.test(team);
+      const resume = isAdmin && typeof team === 'string' && /^\/admin\/((chat\/)?team|chat\/clients)(\?[^#]*)?$/.test(team);
       navigate(resume ? team : toNews ? newsPath : target);
     },
   });

@@ -134,3 +134,121 @@ async def test_dedup_and_roles(client, admin):
     admin.id = uuid4()
     assert (await client.get(staff)).json()["total"] == 0
     assert (await client.get(staff + "/" + r["id"])).status_code == 404
+
+
+inbox = "/api/v1/admin/client-chats"
+
+
+async def test_client_inbox_scope_history_and_personal_reads(client, admin, db_session, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.models.client import Client
+    from app.models.partner import Partner
+
+    monkeypatch.setattr("app.api.individuals.notify", AsyncMock())
+    owner = User(email="firm@example.org", role="partner", hashed_password="unused", id=uuid4())
+    other = User(email="colleague@example.org", role="admin", hashed_password="unused", id=uuid4())
+    firm = Partner(
+        id=uuid4(), user_id=owner.id, company_name="Пример", director_name="Тест", inn="0000000000", phone="0"
+    )
+    case = Client(id=uuid4(), partner_id=firm.id, type="au", full_name="Анна Клиент", case_number="А00-123/2026")
+    db_session.add_all([owner, other, firm, case])
+    await db_session.commit()
+    r = (
+        await client.post(
+            staff,
+            json=dict(
+                name=case.full_name, kind="au", email=credentials["email"], origin="Источник", client_id=str(case.id)
+            ),
+        )
+    ).json()
+    thread = inbox + "/" + r["id"]
+    assert (await client.get(inbox)).json() == []
+    await register(client, r)
+    assert (await client.get(thread + "/messages")).status_code == 404
+    await action(client, r, "approve")
+    await action(client, r, "note", text="Скрытая заметка")
+    assert (await client.get(thread + "/messages")).json()["items"] == []
+    for text in ("Первое", "Второе"):
+        response = await client.post(portal + "/message", headers=headers, json={"text": text, "nonce": str(uuid4())})
+        assert response.status_code == 200
+    data = (await client.get(inbox + "?partner=" + str(firm.id))).json()
+    assert len(data) == 1 and data[0]["partner"] == "Пример" and data[0]["case_number"] == case.case_number
+    assert data[0]["preview"] == "Второе" and data[0]["unread"] == 2 and not data[0]["staff"]
+    assert (await client.get(inbox + "?partner=" + str(uuid4()))).json() == []
+    assert (await client.get(inbox + "?client=" + str(case.id))).json() == data
+    assert (await client.get(inbox + "/counts")).json()["clients"] == 2
+    first, last = (await client.get(thread + "/messages")).json()["items"]
+    assert (await client.get(thread + "/messages?before=" + last["id"])).json()["items"] == [first]
+    for entry, n in ((first, 1), (last, 0), (first, 0)):
+        assert (await client.put(thread + "/read/" + entry["id"])).status_code == 200
+        assert (await client.get(inbox + "/counts")).json()["clients"] == n
+    assert not (await client.get(inbox)).json()[0]["staff"]
+    await action(client, r, "message", text="Ответ")
+    assert (await client.get(inbox)).json()[0]["staff"]
+    assert (await client.get(portal + "/me")).json()["events"][0]["text"] == "Ответ"
+    app.dependency_overrides[get_current_user] = lambda: other
+    assert (await client.get(inbox)).json() == []
+    assert (await client.get(inbox + "/counts")).json()["clients"] == 0
+    assert (await client.get(thread + "/messages")).status_code == 404
+    assert (await client.put(thread + "/read/" + last["id"])).status_code == 404
+    other.can_verify_clients = True
+    assert (await client.get(inbox)).json()[0]["unread"] == 2
+    app.dependency_overrides[get_current_user] = lambda: owner
+    for path in [inbox, inbox + "/counts", thread + "/messages", staff + "/" + r["id"]]:
+        assert (await client.get(path)).status_code == 403
+    assert (await client.put(thread + "/read/" + last["id"])).status_code == 403
+    assert (await action(client, r, "message", text="Нет доступа")).status_code == 403
+    app.dependency_overrides[get_current_user] = lambda: admin
+    await action(client, r, "revoke")
+    assert (await client.get(inbox)).json() == []
+    assert (await client.get(thread + "/messages")).status_code == 404
+
+
+async def test_private_client_attachments_and_push(client, admin, db_session, monkeypatch):
+    import json
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock, Mock
+
+    from sqlalchemy import select
+
+    from app.config import settings
+    from app.models.individual import IndividualDelivery
+    from app.models.team import Device
+    from app.services.team_push import deliver_client
+
+    monkeypatch.setattr("app.api.individuals.notify", AsyncMock())
+    monkeypatch.setattr(settings, "TEAM_ENABLED", True)
+    monkeypatch.setattr(settings, "TEAM_PUSH_PUBLIC", "test")
+    monkeypatch.setattr(s3_service, "upload_file_async", AsyncMock(return_value="secret-key"))
+    monkeypatch.setattr(s3_service, "download_file_async", AsyncMock(return_value=b"%PDF-1.4 hello"))
+    db_session.add(Device(id=uuid4(), user_id=admin.id, endpoint="https://example.org/test", keys={}, preview=True))
+    await db_session.commit()
+    r = await new_person(client)
+    await register(client, r)
+    await action(client, r, "approve")
+    thread = inbox + "/" + r["id"]
+    files = {"file": ("private.pdf", b"%PDF-1.4 hello")}
+    assert (await client.post(portal + "/files", headers=headers, files=files)).status_code == 200
+    assert (await client.get(thread + "/messages")).json()["items"] == []
+    sender = Mock()
+    for mode in ("send", "read", "revoke"):
+        assert (await client.post(portal + "/files?chat=true", headers=headers, files=files)).status_code == 200
+        response = await client.get(thread + "/messages")
+        assert "secret-key" not in response.text
+        entry = response.json()["items"][-1]
+        assert entry["kind"] == "chat_file"
+        assert (await client.get(staff + "/" + r["id"] + "/files/" + entry["id"])).content == b"%PDF-1.4 hello"
+        if mode == "read":
+            await client.put(thread + "/read/" + entry["id"])
+        if mode == "revoke":
+            await action(client, r, "revoke")
+        job = await db_session.scalar(select(IndividualDelivery))
+        job.due = datetime.now(UTC)
+        await db_session.commit()
+        assert await deliver_client(db_session, sender)
+        await db_session.commit()
+        assert sender.call_count == 1
+        data = json.loads(sender.call_args.kwargs["data"])
+        assert data["person"] == r["id"] and data["user"] == str(admin.id)
+        assert "private.pdf" not in str(data) and "Анна" not in str(data)

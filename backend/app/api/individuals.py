@@ -20,9 +20,11 @@ from app.core.rate_limit import limiter
 from app.core.security import hash_password, verify_password
 from app.database import get_db
 from app.models.client import Client
-from app.models.individual import Individual, IndividualEvent
+from app.models.individual import Individual, IndividualDelivery, IndividualEvent
+from app.models.team import Device
 from app.models.user import User
 from app.services import s3_service
+from app.services.team_live import notify
 from app.validation.files import MAX_FILE_SIZE_BYTES, has_valid_signature, mime_type_for_filename
 
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -105,7 +107,25 @@ class Message(Fields):
 
 
 def event(db, p, user, kind, text, **kwargs):
-    db.add(IndividualEvent(person_id=p.id, actor_id=user.id if user else None, kind=kind, text=text, **kwargs))
+    entry = IndividualEvent(
+        person_id=p.id, actor_id=user.id if user else None, kind=kind, text=text, created_at=now(), **kwargs
+    )
+    db.add(entry)
+    return entry
+
+
+async def commit_chat(db, p, entry):
+    # Queue in the same transaction. A failed nonce must not issue a second push.
+    if entry.actor_id is None and settings.TEAM_ENABLED and settings.TEAM_PUSH_PUBLIC:
+        try:
+            await db.flush()
+        except IntegrityError as exc:
+            await db.rollback()
+            raise HTTPException(409, "Сообщение уже отправлено") from exc
+        for device in await db.scalars(select(Device.id).where(Device.user_id == p.owner_id)):
+            db.add(IndividualDelivery(event_id=entry.id, device=device, due=now() + timedelta(seconds=3)))
+    await commit(db)
+    await notify([p.owner_id], {"type": "client-chat"})
 
 
 def invite(p):
@@ -174,7 +194,7 @@ async def view(db, p, user=None):
     if not user:
         query = query.where(
             IndividualEvent.kind.in_(
-                ["stage", "message", "request", "file", "payment", "accept", "return", "activate", "offer"]
+                ["stage", "message", "chat_file", "request", "file", "payment", "accept", "return", "activate", "offer"]
             )
         )
     rows = await db.scalars(query.order_by(IndividualEvent.created_at.desc(), IndividualEvent.id.desc()))
@@ -373,9 +393,12 @@ async def act(uid: UUID, body: Action, db: DB, user: Admin):
         require(p.state in ("active", "contract") and text)
     else:
         require(op == "note" and text)
-    event(db, p, user, op, text, request_id=ref, due=due, nonce=body.nonce)
+    entry = event(db, p, user, op, text, request_id=ref, due=due, nonce=body.nonce)
     p.updated_at = now()
-    await commit(db)
+    if op == "message":
+        await commit_chat(db, p, entry)
+    else:
+        await commit(db)
     return {"token": token}
 
 
@@ -450,12 +473,13 @@ async def reply(request: Request, body: Message, db: DB):
     p = await own_record(db, request, True)
     require(p.state in ("active", "contract"), "Дождитесь проверки", 403)
     p.updated_at = now()
-    event(db, p, None, "message", body.text, nonce=body.nonce)
-    await commit(db)
+    entry = event(db, p, None, "message", body.text, nonce=body.nonce)
+    await commit_chat(db, p, entry)
     return {"ok": True}
 
 
-async def upload(db, p, user, file, offer):
+async def upload(db, p, user, file, offer, chat):
+    require(not (offer and chat))
     require(p.state in ("active", "contract"), "Дождитесь подтверждения", 403)
     require(not offer or (user and p.state == "contract" and p.kind == "full"))
     filename = PurePath(file.filename or "").name
@@ -467,27 +491,34 @@ async def upload(db, p, user, file, offer):
         "Проверьте формат и размер файла (до 10 МБ)",
     )
     key = await s3_service.upload_file_async(payload, filename, mime_type_for_filename(filename))
-    event(db, p, user, "offer" if offer else "file", filename, file_key=key)
+    entry = event(db, p, user, "offer" if offer else "chat_file" if chat else "file", filename, file_key=key)
     p.updated_at = now()
-    await commit(db)
+    if chat:
+        await commit_chat(db, p, entry)
+    else:
+        await commit(db)
     return {"ok": True}
 
 
 @router.post("/individual/files")
 @limiter.limit("12/minute")
-async def send_file(request: Request, file: UploadFile, db: DB):
-    return await upload(db, await own_record(db, request, True), None, file, False)
+async def send_file(request: Request, file: UploadFile, db: DB, chat: bool = False):
+    return await upload(db, await own_record(db, request, True), None, file, False, chat)
 
 
 @router.post("/admin/individuals/{uid}/files")
-async def attach(uid: UUID, file: UploadFile, db: DB, user: Admin, offer: bool = False):
-    return await upload(db, await staff_record(db, user, uid, True), user, file, offer)
+async def attach(uid: UUID, file: UploadFile, db: DB, user: Admin, offer: bool = False, chat: bool = False):
+    return await upload(db, await staff_record(db, user, uid, True), user, file, offer, chat)
 
 
 async def download(db, p, file_id):
     require(p.state in ("active", "contract"), "Файл недоступен", 403)
     item = await db.get(IndividualEvent, file_id)
-    require(item and item.person_id == p.id and item.kind in ("file", "offer") and item.file_key, "Файл не найден", 404)
+    require(
+        item and item.person_id == p.id and item.kind in ("file", "offer", "chat_file") and item.file_key,
+        "Файл не найден",
+        404,
+    )
     data = await s3_service.download_file_async(item.file_key)
     return Response(
         data,

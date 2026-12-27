@@ -129,6 +129,7 @@ export const router = createBrowserRouter([
           { path: 'bitrix-attention', lazy: lazyPage(() => import('./pages/AdminBitrixAttention')) },
           { path: 'transactions', lazy: lazyPage(() => import('./pages/AdminTransactions')) },
           { path: 'chat', lazy: lazyPage(() => import('./pages/AdminChat')) },
+          { path: 'chat/clients', lazy: lazyPage(() => import('./inbox/ClientChats')) },
           ...(teamEnabled ? ['team', 'chat/team'].map(path => ({
             path, lazy: lazyPage(() => import('./team/TeamPage')),
           })) : []),

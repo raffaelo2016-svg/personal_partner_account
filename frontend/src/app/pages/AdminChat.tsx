@@ -1,7 +1,7 @@
-import { useRooms, chats } from '../team/core';
+import { Navigation } from '../inbox/Navigation';
 import { renderChatText } from '@/app/utils/chatText';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Send, Search, Loader2, WifiOff, MessageSquare, Paperclip, FileText, Inbox, X, History, Trash2, Quote } from 'lucide-react';
+import { Send, Search, Loader2, ArrowLeft, MessageSquare, Paperclip, FileText, Inbox, X, History, Trash2, Quote } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -42,8 +42,14 @@ import { ALLOWED_FILE_EXTENSIONS, formatFileSize, FILE_SIZE_LIMITS_LABEL, partit
 const PAGE_SIZE = 20;
 
 export default function AdminChat() {
-  const teamRooms = useRooms();
-  const teamUnread = teamRooms.data?.reduce((sum, r) => sum + r.unread, 0) ?? 0;
+  const [params] = useSearchParams();
+  const superAdmin = useAuthStore(s => s.user?.role === 'super_admin');
+  const tab = params.get('tab');
+  const type = tab === 'tasks' || (tab === 'tech_support' && superAdmin) ? tab : 'admin';
+  return <RoomPanel key={type} roomType={type} />;
+}
+
+function RoomPanel({roomType}:{roomType:'admin'|'tech_support'|'tasks'}) {
   const tz = useTimezone();
   const currentUser = useAuthStore((s) => s.user);
   const isSuperAdmin = currentUser?.role === 'super_admin';
@@ -65,23 +71,8 @@ export default function AdminChat() {
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showJournal, setShowJournal] = useState(false);
-  const [roomType, setRoomType] = useState<'admin' | 'tech_support' | 'tasks'>('admin');
   const isTaskChats = roomType === 'tasks';
   const [activeTaskChat, setActiveTaskChat] = useState<TaskChatData | null>(null);
-  // Техподдержка доступна только суперадмину: обычный админ не должен
-  // остаться на этой вкладке после смены роли или восстановления сессии.
-  useEffect(() => {
-    if (!isSuperAdmin && roomType === 'tech_support') {
-      setRoomType('admin');
-      setActiveRoomId(null);
-      setShowJournal(false);
-    }
-  }, [isSuperAdmin, roomType]);
-  // Уходя из «Чатов задач», не держим выбранную задачу: при возврате
-  // вкладка должна открываться без «залипшего» чата.
-  useEffect(() => {
-    if (!isTaskChats) setActiveTaskChat(null);
-  }, [isTaskChats]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
@@ -203,10 +194,14 @@ export default function AdminChat() {
       }
     }
     // Без deep link или с неизвестной комнатой — прежнее поведение: первая комната.
-    if (!activeRoomId) setActiveRoomId(rooms[0].id);
+    if (!activeRoomId && window.innerWidth >= 768) setActiveRoomId(rooms[0].id);
   }, [rooms, activeRoomId, requestedRoomId, location.key, clearWsMessages, isTaskChats]);
 
-  useEffect(() => { isInitialLoad.current = true; }, [activeRoomId]);
+  useEffect(() => {
+    isInitialLoad.current = true;
+    setInputText(''); setSelectedFile(null); setQuote(null); setFileError('');
+    setShowJournal(false); setSearchOpen(false);
+  }, [activeRoomId]);
 
   // Открытие комнаты на сервере гасит счётчик «Рабочих вопросов». Дожидаемся
   // ответа и перечитываем список, чтобы цифра исчезла сразу, а не после
@@ -215,6 +210,7 @@ export default function AdminChat() {
     if (!activeRoomId || isTaskChats || messagesFetching) return;
     if (readRoomRef.current === activeRoomId) return;
     readRoomRef.current = activeRoomId;
+    queryClient.invalidateQueries({ queryKey: ['adminUnreadCount'] });
     queryClient.invalidateQueries({ queryKey: ['adminChatRooms'] });
   }, [activeRoomId, isTaskChats, messagesFetching, queryClient]);
 
@@ -461,39 +457,15 @@ export default function AdminChat() {
   const activeRoom = rooms?.find((r) => r.id === activeRoomId);
 
   return (
-    <div className="h-[calc(100dvh-61px)] -m-4 lg:-m-8 flex overflow-hidden">
-      <div className="w-96 bg-white border-r border-gray-200 flex flex-col">
-        <div className="p-5 border-b border-gray-200">
-          <h2 className="text-xl font-semibold text-gray-900 mb-1">
-            {isTaskChats ? 'Чаты задач' : 'Чаты с партнёрами'}
-          </h2>
-          <p className="text-sm text-gray-500 mb-3">
-            {wsConnected ? 'Подключено' : (
-              <span className="flex items-center gap-1 text-orange-600"><WifiOff className="w-3 h-3" /> Переподключение...</span>
-            )}
-          </p>
-          <div className="mb-3 flex flex-wrap gap-1 rounded-lg bg-gray-100 p-1" role="tablist" aria-label="Тип чата">
-            {teamRooms.data && <Link to={chats} role="tab" aria-selected={false}
-              className="flex-1 whitespace-nowrap rounded-md px-2 py-2 text-xs font-medium text-blue-700">
-              Команда{teamUnread ? ' · ' + teamUnread : ''}
-            </Link>}
-            {(([
-              ['admin', 'Рабочие вопросы'],
-              ['tech_support', 'Техподдержка'],
-              ['tasks', 'Чаты задач'],
-            ] as const).filter(([type]) => type !== 'tech_support' || isSuperAdmin)).map(([type, label]) => (
-              <button key={type} type="button" role="tab" aria-selected={roomType === type}
-                onClick={() => { setRoomType(type); setActiveRoomId(null); setShowJournal(false); clearWsMessages(); }}
-                className={`flex-1 whitespace-nowrap rounded-md px-1.5 py-2 text-xs font-medium ${roomType === type ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
-                {label}
-              </button>
-            ))}
-          </div>
+    <div className={'ci-shell -m-4 lg:-m-8 '+(activeRoom || activeTaskChat ? 'ci-open':'')}>
+      <div className="ci-index">
+        <div className="ci-top">
+          <Navigation active={roomType} connected={isTaskChats || !activeRoomId || wsConnected}/>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input type="text" translate="no" value={searchText} onChange={(e) => setSearchText(e.target.value)}
               placeholder={isTaskChats ? 'Поиск по задаче или партнёру...' : 'Поиск по партнёру...'}
-              className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              className="ci-search" />
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">
@@ -551,7 +523,10 @@ export default function AdminChat() {
         </div>
       </div>
 
-      <div className="flex-1 flex flex-col bg-gray-50">
+      <div className="ci-detail">
+        <button className="ci-back" onClick={() => {
+          setActiveRoomId(null); setActiveTaskChat(null); clearWsMessages();
+        }}><ArrowLeft size={18}/>К списку чатов</button>
         {isTaskChats ? (
           <TaskChatThread chat={activeTaskChat} />
         ) : activeRoom ? (
@@ -584,11 +559,12 @@ export default function AdminChat() {
                 </button>
                 {roomType === 'admin' && <button
                   type="button"
+                  aria-label="История изменений"
                   onClick={() => setShowJournal((value) => !value)}
                   className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
                 >
                   <History className="h-4 w-4" />
-                  История изменений
+                  <span className="hidden xl:inline">История изменений</span>
                 </button>}
               </div>
             </div>

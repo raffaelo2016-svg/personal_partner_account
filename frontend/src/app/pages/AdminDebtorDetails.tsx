@@ -1,3 +1,4 @@
+import { CaseChat } from '../inbox/ClientChats';
 import { Link, useParams } from 'react-router';
 import {
   Calendar,
@@ -331,6 +332,7 @@ export default function AdminDebtorDetails() {
             <Link className="text-sm text-blue-700 hover:underline" to={'/admin/individuals?case=' + client.id}>
               Подключить кабинет физического лица
             </Link>
+            <CaseChat key={client.id} client={client.id}/>
           </div>
           {canEditClientData ? (
             <button
