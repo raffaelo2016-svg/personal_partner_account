@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { ClientData } from './clients';
+import type { ClientData, DocumentPreparationMode } from './clients';
 
 export interface VerificationSummary {
   total: number;
@@ -33,7 +33,14 @@ export async function fetchVerificationQueue(
 }
 
 export async function fetchVerificationSummary(
-  filters: { search?: string; status?: string; stage?: string; partner_id?: string; category?: string } = {},
+  filters: {
+    search?: string;
+    status?: string;
+    stage?: string;
+    partner_id?: string;
+    category?: string;
+    document_preparation_mode?: DocumentPreparationMode;
+  } = {},
 ): Promise<VerificationSummary> {
   const params: Record<string, string> = {};
   if (filters.search) params.search = filters.search;
@@ -41,6 +48,9 @@ export async function fetchVerificationSummary(
   if (filters.stage) params.stage = filters.stage;
   if (filters.partner_id) params.partner_id = filters.partner_id;
   if (filters.category) params.category = filters.category;
+  if (filters.document_preparation_mode) {
+    params.document_preparation_mode = filters.document_preparation_mode;
+  }
   const { data } = await apiClient.get<VerificationSummary>('/admin/client-verifications/summary', {
     params,
   });

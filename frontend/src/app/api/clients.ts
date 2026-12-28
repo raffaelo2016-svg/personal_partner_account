@@ -13,6 +13,8 @@ export interface ClientFilters {
   category?: string;
   partner_id?: string;
   verification?: 'checked' | 'unchecked';
+  /** Кто готовит документы в суд: только дела до суда. */
+  document_preparation_mode?: DocumentPreparationMode;
   /** id АУ из справочника или «none» — клиенты без назначенного управляющего. */
   arbitration_manager_id?: string;
   page?: number;
@@ -199,6 +201,7 @@ export async function exportAdminClients(
       partner_id: filters.partner_id,
       category: filters.category,
       verification: filters.verification,
+      document_preparation_mode: filters.document_preparation_mode,
       arbitration_manager_id: filters.arbitration_manager_id,
     },
     responseType: 'blob',
@@ -215,6 +218,9 @@ export async function fetchAdminClients(filters: ClientFilters = {}): Promise<Pa
   if (filters.partner_id) params.set('partner_id', filters.partner_id);
   if (filters.category) params.set('category', filters.category);
   if (filters.verification) params.set('verification', filters.verification);
+  if (filters.document_preparation_mode) {
+    params.set('document_preparation_mode', filters.document_preparation_mode);
+  }
   if (filters.arbitration_manager_id) params.set('arbitration_manager_id', filters.arbitration_manager_id);
   if (filters.page) params.set('page', String(filters.page));
   if (filters.page_size) params.set('page_size', String(filters.page_size));

@@ -24,6 +24,7 @@ async def verification_summary(
     stage: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
     type: str | None = Query(None),  # noqa: B008
+    document_preparation_mode: Literal["uritech", "partner"] | None = Query(None),  # noqa: B008
     category: str | None = Query(None),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
     _current_user=Depends(require_client_verification),  # noqa: B008
@@ -33,6 +34,7 @@ async def verification_summary(
         partner_id=partner_id,
         search=search,
         client_type=type,
+        document_preparation_mode=document_preparation_mode,
         status=status,
         stage=stage,
         category=category,

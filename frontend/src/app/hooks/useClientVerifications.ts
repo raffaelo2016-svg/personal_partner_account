@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ClientData } from '../api/clients';
+import type { ClientData, DocumentPreparationMode } from '../api/clients';
 import {
   fetchVerificationQueue,
   fetchVerificationSummary,
@@ -19,7 +19,14 @@ export function useClientVerificationQueue(
 }
 
 export function useClientVerificationSummary(
-  filters: { search?: string; status?: string; stage?: string; partner_id?: string; category?: string },
+  filters: {
+    search?: string;
+    status?: string;
+    stage?: string;
+    partner_id?: string;
+    category?: string;
+    document_preparation_mode?: DocumentPreparationMode;
+  },
   options: { enabled?: boolean } = {},
 ) {
   return useQuery({

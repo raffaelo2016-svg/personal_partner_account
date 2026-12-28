@@ -76,6 +76,54 @@ async def plain_admin_token(client, plain_admin):
 
 
 class TestClientVerification:
+    async def test_summary_respects_preparation_filter(
+        self,
+        client: AsyncClient,
+        verifier_token,
+        partner_token,
+    ):
+        prefix = "Подготовка к проверке:"
+
+        async def _create(name: str, mode: str, client_type: str = "before_court") -> dict:
+            response = await client.post(
+                "/api/v1/clients",
+                json={
+                    "type": client_type,
+                    "full_name": f"{prefix} {name}",
+                    "document_preparation_mode": mode,
+                },
+                headers=auth(partner_token),
+            )
+            assert response.status_code == 201, response.text
+            return response.json()
+
+        uritech = await _create("Юритех", "uritech")
+        await _create("Партнёр", "partner")
+        await _create("В суде", "uritech", "in_court")
+
+        marked = await client.patch(
+            f"/api/v1/admin/client-verifications/{uritech['id']}",
+            json={"checked": True},
+            headers=auth(verifier_token),
+        )
+        assert marked.status_code == 200
+
+        uritech_summary = await client.get(
+            "/api/v1/admin/client-verifications/summary",
+            params={"search": prefix, "document_preparation_mode": "uritech"},
+            headers=auth(verifier_token),
+        )
+        assert uritech_summary.status_code == 200
+        assert uritech_summary.json() == {"total": 1, "checked": 1, "unchecked": 0}
+
+        partner_summary = await client.get(
+            "/api/v1/admin/client-verifications/summary",
+            params={"search": prefix, "document_preparation_mode": "partner"},
+            headers=auth(verifier_token),
+        )
+        assert partner_summary.status_code == 200
+        assert partner_summary.json() == {"total": 1, "checked": 0, "unchecked": 1}
+
     async def test_plain_admin_has_no_access(
         self,
         client: AsyncClient,
