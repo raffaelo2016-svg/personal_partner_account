@@ -25,26 +25,26 @@ export function Face({p,size=43}:{p:Person;size?:number}){
     {url?<img src={url} alt=""/>:text}
   </span>
 }
-export function Status({p}:{p:Person}){
+export function Status({p,detail=false}:{p:Person;detail?:boolean}){
   const uid=useAuthStore(s=>s.user?.id)
   const {data=[]}=useQuery<string[]>({queryKey:['online',uid],enabled:false})
   const online=data.includes(p.id)
   return <span className="tm-status" data-live={p.active&&online}>
-    {!p.active?'В архиве':p.presence==='busy'?'Занят':p.presence==='dnd'?'Не беспокоить':online?'В сети':'В работе'}
+    {!p.active?'В архиве':p.presence==='busy'?'Занят':p.presence==='dnd'?'Не беспокоить':online?'В сети':detail&&p.last_seen?'Последний визит · '+new Date(p.last_seen*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'}):'В работе'}
   </span>
 }
 export function SearchBox({value,onChange,placeholder='Имя, отдел или вопрос'}:{value:string;onChange:(s:string)=>void;placeholder?:string}){
   return <label className="tm-search"><Search size={18}/><input type="search" value={value}
     aria-label={placeholder} placeholder={placeholder} onChange={e=>onChange(e.target.value)}/></label>
 }
-export function Modal({title,close,children}:{title:string;close:()=>void;children:ReactNode}){
+export function Modal({title,close,children,styleName=''}:{styleName?:string;title:string;close:()=>void;children:ReactNode}){
   const ref=useRef<HTMLDialogElement>(null)
   useEffect(()=>{
     const dialog=ref.current!
     dialog.showModal()
     return ()=>dialog.close()
   },[])
-  return <dialog ref={ref} onCancel={close} aria-label={title} className="tm-modal">
+  return <dialog ref={ref} onCancel={e=>{e.stopPropagation();close()}} aria-label={title} className={'tm-modal '+styleName}>
     <div className="tm-line"><h2>{title}</h2><button className="tm-icon" aria-label="Закрыть" onClick={close}><X/></button></div>
     {children}
   </dialog>

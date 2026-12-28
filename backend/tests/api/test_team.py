@@ -227,3 +227,121 @@ async def test_transfer_does_not_create_membership(env):
     assert (await a(1).get(r + "/messages")).is_success
     assert (await a(0).patch(r, json={"action": "reviewed"})).is_success
     assert not (await a(0).get("rooms")).json()[0]["review"]
+
+
+async def test_replies_search_and_rejoining(env, monkeypatch):
+    a, ids = env
+    monkeypatch.setattr(s3_service, "upload_object_async", AsyncMock())
+    r = await new(a, ids, True)
+    private = await new(a, ids)
+    assert (
+        await a(0).post(r + "/messages", data=message(""), files={"files": ("case_12.pdf", b"%PDF-1.6")})
+    ).is_success
+    src = (await a(1).get(r + "/messages")).json()[0]
+    payload = dict(message("Договор готов"), reply_to=src["id"])
+    assert (await a(1).post(private + "/messages", data=payload)).status_code == 404
+    assert (await a(1).post(r + "/messages", data=payload)).is_success
+    assert (await a(1).post(r + "/messages", data=payload)).json()["seq"] == 2
+    assert (await a(3).post(r + "/search", json={"text": "case"})).status_code == 403
+    assert (await a(0).post(r + "/search", json={"text": "%"})).json()["items"] == []
+    hits = (await a(0).post(r + "/search", json={"files_only": True, "text": "CASE_12"})).json()
+    assert len(hits["items"]) == 1 and hits["items"][0]["id"] == src["id"]
+    assert (await a(0).patch(r, json={"action": "remove", "user": ids[1]})).is_success
+    assert (await a(0).patch(r, json={"action": "add", "user": ids[1]})).is_success
+    assert (await a(1).post(r + "/messages", data=dict(message(), reply_to=src["id"]))).status_code == 404
+    event = (await a(1).get(r + "/messages")).json()[-1]
+    assert (await a(1).post(r + "/messages", data=dict(message(), reply_to=event["id"]))).status_code == 404
+    assert (await a(2).post(r + "/messages", data=dict(message("Проверено"), reply_to=src["id"]))).is_success
+    visible = (await a(0).get(r + "/messages")).json()[-1]
+    assert visible["reply"] == dict(id=src["id"], author=ids[0], seq=1, body="", names=["case_12.pdf"])
+    assert (await a(1).get(r + "/messages")).json()[-1]["reply"] is None
+    assert (await a(1).post(r + "/search", json={"files_only": True})).json()["items"] == []
+    assert (await a(1).post(r + "/search", json={"text": "Пров"})).json()["items"][0]["reply"] is None
+
+
+async def test_direct_reply_with_file_beyond_window(env, monkeypatch):
+    a, ids = env
+    monkeypatch.setattr(s3_service, "upload_object_async", AsyncMock())
+    r = await new(a, ids)
+    await a(1).post(r + "/messages", data=message("Первое сообщение"))
+    src = (await a(0).get(r + "/messages")).json()[0]
+    for i in range(50):
+        await a(1).post(r + "/messages", data=message(f"Item {i}"))
+    files = {"files": ("answer.rtf", rb"{\rtf1 test}")}
+    assert (await a(0).post(r + "/messages", data=dict(message(""), reply_to=src["id"]), files=files)).is_success
+    answer = (await a(1).get(r + "/messages")).json()[-1]
+    assert answer["reply"]["body"] == "Первое сообщение"
+    assert answer["files"][0]["name"] == "answer.rtf"
+    first = (await a(1).post(r + "/search", json={"text": "item"})).json()
+    second = (await a(1).post(r + "/search", json={"text": "item", "before": first["items"][-1]["seq"]})).json()
+    assert first["more"] and not second["more"]
+    assert [p["seq"] for p in first["items"] + second["items"]] == list(range(51, 1, -1))
+
+
+async def test_team_features(env, monkeypatch):
+    a, ids = env
+    r = await new(a, ids, True)
+    dm = await new(a, ids)
+    monkeypatch.setattr(s3_service, "upload_object_async", AsyncMock())
+    monkeypatch.setattr(s3_service, "download_file_async", AsyncMock(return_value=b"%PDF-1.6"))
+    files = [("files", (f"{i}.pdf", b"%PDF-1.6")) for i in range(10)]
+    assert (await a(0).post(r + "/messages", data=message(), files=files)).is_success
+    assert (await a(0).post(r + "/messages", data=message(), files=files + files[:1])).status_code == 422
+
+    async def item(who=0):
+        return (await a(who).get(r + "/messages")).json()[0]
+
+    post = await item()
+    fid = "files/" + post["files"][0]["id"]
+    assert (await a(1).get(r + "/archive/" + post["id"])).content.startswith(b"PK")
+    assert (await a(3).get(r + "/archive/" + post["id"])).status_code == 403
+    assert (await a(1).put(r + "/delivered?seq=1")).is_success
+    receipt = next(x for x in (await item())["receipts"] if x["user"] == ids[1])
+    assert receipt["received"] and not receipt["opened"] and not receipt["seen"]
+    await a(1).put(r + "/read?seq=1")
+    seen = next(x for x in (await item())["receipts"] if x["user"] == ids[1])
+    assert seen["opened"] and seen["received"] == receipt["received"]
+
+    async def act(who, action, **values):
+        return await a(who).post(r + "/actions", json=dict(ids=[post["id"]], action=action, **values))
+
+    assert (await act(1, "edit", value="Нет")).status_code == 403
+    assert (await act(1, "delete")).status_code == 403
+    assert (await act(0, "edit", value="Изменено")).is_success
+    assert (await act(1, "pin")).is_success
+    assert (await act(1, "react", value="👍")).is_success
+    assert (await item())["reactions"]["👍"] == [ids[1]]
+    assert (await act(1, "react", value="👍")).is_success
+    assert not (await item())["reactions"]
+    assert (await act(2, "forward", target=dm.split("/")[-1], request_id=str(uuid4()))).status_code == 403
+    assert (await act(0, "forward", target=dm.split("/")[-1], request_id=str(uuid4()))).is_success
+    assert (await act(1, "hide")).is_success
+    assert (await item(1))["hidden"] and not (await item(1))["files"]
+    assert (await a(1).get(fid)).status_code == 403
+    assert (await a(1).post("search", json={"kind": "pins"})).json()["items"] == []
+    assert (await item())["pinned"]
+    assert (await act(0, "delete")).is_success
+    assert (await a(2).get(fid)).status_code == 403
+    assert (await item(2))["body"] == ""
+    copy = (await a(1).get(dm + "/messages")).json()[0]
+    assert (await a(1).get("files/" + copy["files"][0]["id"])).is_success
+    assert len((await a(1).post("search", json={"kind": "docs"})).json()["items"]) == 1
+
+
+async def test_group_features(env):
+    a, ids = env
+    r = await new(a, ids, True)
+    assert (await a(0).patch(r, json={"action": "admin", "user": ids[1]})).is_success
+    assert (await a(1).patch(r, json={"action": "describe", "description": "Группа"})).is_success
+    assert (await a(1).patch(r, json={"action": "admin", "user": ids[2]})).status_code == 403
+    for action in ["mute", "pin", "star", "unread"]:
+        assert (await a(2).patch(r, json={"action": action, "hours": 1})).is_success
+    room = (await a(2).get("rooms")).json()[0]
+    assert room["unread"] and room["muted"] and room["mute_until"] and room["prefs"]["pin"] and room["prefs"]["star"]
+    assert room["info"]["description"] == "Группа"
+    poll = dict(message("Встреча?"), poll='["Да","Нет"]', mentions=ids[1])
+    assert (await a(0).post(r + "/messages", data=poll)).is_success
+    p = (await a(1).get(r + "/messages")).json()[0]
+    assert p["mentions"] == [ids[1]]
+    assert (await a(1).post(r + "/actions", json=dict(ids=[p["id"]], action="vote", value="1"))).is_success
+    assert (await a(0).get(r + "/messages")).json()[0]["poll"]["votes"] == {ids[1]: 1}

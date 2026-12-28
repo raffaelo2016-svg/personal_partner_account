@@ -1,14 +1,18 @@
+import asyncio
+from contextlib import suppress
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from redis.exceptions import RedisError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.dependencies import get_current_user
+from app.core.redis import redis_client
 from app.database import get_db
 from app.models.audit_log import AuditLog
 from app.models.team import Department, Favourite, Member, Staff, Thread, Topic
@@ -82,6 +86,12 @@ async def directory(db: DB, me: Me):
                 manage_team=bool(p and p.manage_team) if me.is_super_admin else None,
             )
         )
+    if people:
+        with suppress(RedisError, TimeoutError):
+            times = await asyncio.wait_for(redis_client.mget([f"team:last:{p['id']}" for p in people]), 0.4)
+            for person, ts in zip(people, times, strict=True):
+                if ts:
+                    person["last_seen"] = int(ts)
     departments = list(await db.scalars(select(Department).order_by(Department.name)))
     topics = list(await db.scalars(select(Topic).order_by(Topic.name)))
     return dict(

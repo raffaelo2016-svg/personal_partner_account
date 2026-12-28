@@ -1,3 +1,4 @@
+import {toast} from 'sonner'
 import {useLayoutEffect,useState} from 'react'
 import {Link,useLocation} from 'react-router'
 import {useQuery,useQueryClient} from '@tanstack/react-query'
@@ -32,6 +33,11 @@ function Preferences({d,close,reload}:{d:Directory;close:()=>void;reload:()=>voi
       </select></label>
       <small>«Не беспокоить» приостанавливает уведомления на всех ваших устройствах.</small>
       <h3>Этот телефон или компьютер</h3>
+      <label><input type="checkbox" defaultChecked={localStorage.getItem('tm-sound:'+d.me)!=='off'} onChange={e=>localStorage.setItem('tm-sound:'+d.me,e.target.checked?'on':'off')}/> Звук сообщений команды в кабинете</label>
+      {'Notification' in window&&<button className="tm-soft" onClick={async()=>{
+        const permission=await Notification.requestPermission()
+        toast.info(permission==='granted'?'Уведомления рабочего стола разрешены':'Проверьте разрешения браузера')
+      }}>Разрешить уведомления на рабочем столе</button>}
       <small>О новых сообщениях ваших клиентов сообщим без имени и текста.</small>
       <label><input type="checkbox" checked={preview} onChange={e=>setPreview(e.target.checked)}/> Показывать текст сообщений команды на экране блокировки</label>
       <label><input type="checkbox" checked={silent} onChange={e=>setSilent(e.target.checked)}/> Без звука, если устройство поддерживает</label>
