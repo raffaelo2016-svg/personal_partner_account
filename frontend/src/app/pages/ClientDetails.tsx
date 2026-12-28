@@ -28,13 +28,13 @@ import {
   FileSpreadsheet,
   XCircle,
 } from 'lucide-react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import ClientProgressBar from '../components/ClientProgressBar';
 import { useRef } from 'react';
 import { useClient } from '../hooks/useClients';
-import { useClientTaskFiles, useRetryTaskBitrix, useTasks } from '../hooks/useTasks';
+import { useClientTaskFiles, useTasks } from '../hooks/useTasks';
 import { DownloadTaskFileButton } from '../components/DownloadTaskFileButton';
-import { fetchClientFiles, retryFileBitrix, uploadFile, type UploadedFileResponse } from '../api/upload';
+import { fetchClientFiles, uploadFile, type UploadedFileResponse } from '../api/upload';
 import { toast } from 'sonner';
 import { captureError } from '@/app/sentry';
 import { ALLOWED_FILE_EXTENSIONS, FILE_FORMATS_LABEL, FILE_SIZE_LIMITS_LABEL, partitionFiles } from '@/app/utils/files';
@@ -51,7 +51,6 @@ import {
 } from '../data/clientStatuses';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 import { formatTaskDeadline } from '@/app/utils/taskDeadline';
-import BitrixSyncStatus from '../components/BitrixSyncStatus';
 import ClientDocumentPreparation from '../components/ClientDocumentPreparation';
 import CaseArbitrLink from '../components/CaseArbitrLink';
 import { resolveCaseUrl } from '../utils/courtCase';
@@ -125,17 +124,6 @@ export default function ClientDetails() {
       },
     },
   );
-  const retryTaskMutation = useRetryTaskBitrix();
-  const retryFileMutation = useMutation({
-    mutationFn: retryFileBitrix,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clientFiles', id] });
-      queryClient.invalidateQueries({ queryKey: ['bitrixAttention'] });
-      queryClient.invalidateQueries({ queryKey: ['adminBitrixAttentionCount'] });
-      toast.success('Документ снова поставлен в очередь Битрикс24');
-    },
-    onError: () => toast.error('Не удалось повторить отправку документа'),
-  });
 
   const handleDirectUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -585,15 +573,6 @@ export default function ClientDetails() {
                           {' · '}
                           {formatFileSize(file.size)}
                         </p>
-                        <div className="mt-2">
-                          <BitrixSyncStatus
-                            compact
-                            status={file.bitrix_sync_status}
-                            errorCode={file.bitrix_sync_error_code}
-                            isRetrying={retryFileMutation.isPending && retryFileMutation.variables === file.file_id}
-                            onRetry={() => retryFileMutation.mutate(file.file_id)}
-                          />
-                        </div>
                       </div>
                       <a
                         href={file.url}
@@ -612,7 +591,7 @@ export default function ClientDetails() {
                       >
                         <Download className="w-4 h-4" />
                       </a>
-                      <DocumentDeleteButton file={file} />
+                      <DocumentDeleteButton file={file} partnerView />
                     </div>
                   );
                 })}
@@ -705,18 +684,6 @@ export default function ClientDetails() {
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium text-gray-900">{task.title}</p>
                           <p className="text-xs text-gray-500 mt-1">{statusLabel}</p>
-                          <div className="mt-2">
-                            <BitrixSyncStatus
-                              compact
-                              status={task.bitrix_sync_status}
-                              errorCode={task.bitrix_sync_error_code}
-                              isRetrying={retryTaskMutation.isPending && retryTaskMutation.variables === task.id}
-                              onRetry={task.assigned_to === 'partner' ? undefined : () => retryTaskMutation.mutate(task.id, {
-                                onSuccess: () => toast.success('Задача снова поставлена в очередь Битрикс24'),
-                                onError: () => toast.error('Не удалось повторить отправку задачи'),
-                              })}
-                            />
-                          </div>
                         </div>
                       </div>
                     </div>

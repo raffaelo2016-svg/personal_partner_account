@@ -531,7 +531,9 @@ export default function Chat() {
                     />
                     <div className={`flex items-center gap-0.5 mt-1 ${isUser ? 'justify-end' : 'justify-start'}`}>
                       <span className="text-xs text-gray-500">{formatTime(msg.created_at, tz)}</span>
-                      {isUser && <MessageStatus status={msg.delivery_status} />}
+                      {isUser && (msg.delivery_status === 'read' || msg.delivery_status === 'delivered') && (
+                        <MessageStatus status={msg.delivery_status} />
+                      )}
                     </div>
                   </div>
                 </div>

@@ -112,9 +112,9 @@ function eventActor(event: TaskEventData): string | null {
   return payloadText(event.payload, 'actor_name') ?? payloadText(event.payload, 'bitrix_author');
 }
 
-function eventText(event: TaskEventData): string {
+function eventText(event: TaskEventData, isAdmin: boolean): string {
   const name = typeof event.payload.name === 'string' ? event.payload.name : 'документ';
-  const fromBitrix = event.payload.origin === 'bitrix_gateway';
+  const fromBitrix = isAdmin && event.payload.origin === 'bitrix_gateway';
   switch (event.type) {
     case 'created':
       return fromBitrix ? 'Задача поступила из Битрикса' : 'Задача создана';
@@ -503,7 +503,7 @@ export default function TaskDetail() {
         <span className="truncate">{task.title}</span>
       </div>
 
-      {isGatewayTask && (
+      {isGatewayTask && task.permissions.is_admin && (
         <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
           <p className="leading-relaxed">
@@ -535,6 +535,9 @@ export default function TaskDetail() {
           <h1 className="mt-3 text-2xl font-semibold leading-tight text-gray-900 lg:text-3xl">{task.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
             <span>{task.assigned_to === 'partner' ? 'Задача от ЮРИТЕХ' : 'Задача для ЮРИТЕХ'}</span>
+            {!task.permissions.is_admin && isGatewayTask && task.bitrix_author_name && (
+              <span>Автор задачи: <span className="font-medium">{task.bitrix_author_name}</span></span>
+            )}
             {task.permissions.is_admin && (
               <span className="inline-flex items-center gap-1">
                 <UserCheck className="h-4 w-4" />
@@ -697,9 +700,11 @@ export default function TaskDetail() {
                 <User className="h-5 w-5 text-gray-400" />
                 {task.bitrix_client_name}
               </p>
-              <p className="mt-1 text-sm text-gray-500">
-                Клиент указан в задаче Битрикса. Локальная карточка клиента не привязана.
-              </p>
+              {task.permissions.is_admin && (
+                <p className="mt-1 text-sm text-gray-500">
+                  Клиент указан в задаче Битрикса. Локальная карточка клиента не привязана.
+                </p>
+              )}
             </section>
           )}
 
@@ -839,7 +844,7 @@ export default function TaskDetail() {
                         <p className="text-sm text-gray-700">
                           {actor ? <span className="font-medium">{actor}</span> : null}
                           {actor ? ' · ' : ''}
-                          {eventText(event)}
+                          {eventText(event, task.permissions.is_admin)}
                         </p>
                         <p className="mt-0.5 text-xs text-gray-400">{formatDateTime(event.created_at)}</p>
                       </div>
@@ -898,8 +903,8 @@ export default function TaskDetail() {
                   key={message.id}
                   message={message}
                   isAdmin={Boolean(task?.permissions?.is_admin)}
-                  chatLinked={Boolean(task?.bitrix_task_id)}
-                  canResend={message.is_mine || Boolean(task?.permissions?.is_admin)}
+                  chatLinked={task.permissions.is_admin && Boolean(task.bitrix_task_id)}
+                  canResend={task.permissions.is_admin}
                   resending={resendMessage.isPending && resendMessage.variables === message.id}
                   onResend={(messageId) => resendMessage.mutate(messageId)}
                   onNavigateQuote={setPendingQuote}
@@ -981,7 +986,7 @@ export default function TaskDetail() {
             <div className="flex items-start justify-between">
               <div>
                 <h3 id="reject-task-title" className="text-lg font-semibold text-gray-900">Отклонить задачу</h3>
-                <p className="mt-1 text-sm text-gray-500">Причина уйдёт постановщику в Битриксе и сохранится в истории.</p>
+                <p className="mt-1 text-sm text-gray-500">Причина отклонения сохранится в истории задачи.</p>
               </div>
               <button type="button" onClick={closeRejectModal} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100">
                 <X className="h-5 w-5" />

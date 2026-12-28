@@ -8,6 +8,7 @@ import { deleteFile, type UploadedFileResponse } from '../api/upload';
 
 interface Props {
   file: UploadedFileResponse;
+  partnerView?: boolean;
 }
 
 interface ApiErrorDetail {
@@ -15,11 +16,12 @@ interface ApiErrorDetail {
   message?: string;
 }
 
-export function documentDeletionErrorMessage(error: unknown): string {
+export function documentDeletionErrorMessage(error: unknown, partnerView = false): string {
   if (isAxiosError<{ detail?: ApiErrorDetail }>(error)) {
     const status = error.response?.status;
     const code = error.response?.data?.detail?.code;
     if (status === 409 || code === 'BITRIX_SYNC_IN_PROGRESS') {
+      if (partnerView) return 'Сейчас документ нельзя удалить. Попробуйте позже.';
       return 'Документ ещё синхронизируется с Битрикс24. Удаление станет доступно после завершения синхронизации.';
     }
     if (status === 403) {
@@ -36,14 +38,15 @@ function isSyncInProgress(file: UploadedFileResponse) {
   return file.bitrix_sync_status === 'pending' || file.bitrix_sync_status === 'processing';
 }
 
-function dialogDescription(file: UploadedFileResponse) {
+function dialogDescription(file: UploadedFileResponse, partnerView: boolean) {
+  if (partnerView) return `«${file.filename}» будет удалён из карточки клиента.`;
   if (file.bitrix_disk_file_id) {
     return `«${file.filename}» исчезнет из карточки клиента. Копия, уже переданная в Битрикс24, останется в истории CRM.`;
   }
   return `«${file.filename}» будет удалён из карточки клиента без возможности восстановления.`;
 }
 
-export default function DocumentDeleteButton({ file }: Props) {
+export default function DocumentDeleteButton({ file, partnerView = false }: Props) {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const queryClient = useQueryClient();
   const syncInProgress = isSyncInProgress(file);
@@ -56,7 +59,7 @@ export default function DocumentDeleteButton({ file }: Props) {
       queryClient.invalidateQueries({ queryKey: ['adminBitrixAttentionCount'] });
       toast.success('Документ удалён');
     },
-    onError: (error) => toast.error(documentDeletionErrorMessage(error)),
+    onError: (error) => toast.error(documentDeletionErrorMessage(error, partnerView)),
   });
 
   const handleConfirm = () => {
@@ -70,7 +73,9 @@ export default function DocumentDeleteButton({ file }: Props) {
         type="button"
         onClick={() => setIsConfirmOpen(true)}
         disabled={syncInProgress || deleteMutation.isPending}
-        title={syncInProgress ? 'Дождитесь завершения синхронизации с Битрикс24' : 'Удалить документ'}
+        title={syncInProgress
+          ? (partnerView ? 'Удаление пока недоступно' : 'Дождитесь завершения синхронизации с Битрикс24')
+          : 'Удалить документ'}
         aria-label={`Удалить документ ${file.filename}`}
         className="p-1.5 text-gray-400 hover:text-red-600 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-gray-400 max-md:opacity-100"
       >
@@ -80,7 +85,7 @@ export default function DocumentDeleteButton({ file }: Props) {
         open={isConfirmOpen}
         onOpenChange={setIsConfirmOpen}
         title="Удалить документ?"
-        description={dialogDescription(file)}
+        description={dialogDescription(file, partnerView)}
         confirmText="Удалить"
         variant="destructive"
         onConfirm={handleConfirm}
