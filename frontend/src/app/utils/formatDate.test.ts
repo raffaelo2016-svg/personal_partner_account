@@ -4,6 +4,7 @@ import {
   formatDateShort,
   formatDateTime,
   formatRelative,
+  formatShortMonth,
   formatTime,
   daysUntilMoscowDate,
   getMoscowDateParts,
@@ -84,6 +85,13 @@ describe('Moscow calendar day', () => {
     expect(isBeforeMoscowToday('2026-04-13', afterMoscowMidnight)).toBe(true);
     expect(isBeforeMoscowToday('2026-04-14', afterMoscowMidnight)).toBe(false);
     expect(daysUntilMoscowDate('2026-04-15', afterMoscowMidnight)).toBe(1);
+  });
+});
+
+describe('formatShortMonth', () => {
+  it('keeps the calendar month from the API regardless of the browser timezone', () => {
+    expect(formatShortMonth('2026-07-01')).toBe('июль');
+    expect(formatShortMonth('2026-12-01')).toBe('дек');
   });
 });
 

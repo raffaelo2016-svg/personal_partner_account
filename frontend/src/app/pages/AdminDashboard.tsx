@@ -42,7 +42,7 @@ import {
 } from 'recharts';
 import { fetchAdminDashboard } from '../api/adminDashboard';
 import DateInput from '../components/ui/DateInput';
-import { formatDateShort, todayInMoscow } from '@/app/utils/formatDate';
+import { formatDateShort, formatShortMonth, todayInMoscow } from '@/app/utils/formatDate';
 import { useTimezone } from '@/app/contexts/TimezoneContext';
 
 type PeriodKey = 'today' | 'month' | 'quarter' | 'year' | 'custom';
@@ -65,7 +65,6 @@ const TONE_STYLES: Record<Tone, { icon: string; value: string }> = {
   slate: { icon: 'bg-slate-100 text-slate-700', value: 'text-gray-950' },
 };
 
-const MONTH_FORMATTER = new Intl.DateTimeFormat('ru-RU', { month: 'short', timeZone: 'UTC' });
 const MONEY_FORMATTER = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
 
 function toIsoDate(value: Date): string {
@@ -261,7 +260,7 @@ export default function AdminDashboard() {
   const trend = useMemo(
     () => (dashboard?.activity_trend ?? []).map((item) => ({
       ...item,
-      label: MONTH_FORMATTER.format(new Date(`${item.month}T00:00:00`)).replace('.', ''),
+      label: formatShortMonth(item.month),
     })),
     [dashboard?.activity_trend],
   );

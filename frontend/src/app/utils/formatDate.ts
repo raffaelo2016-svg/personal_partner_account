@@ -18,6 +18,21 @@ function parseIso(isoString: string): Date {
   return parseApiDate(isoString);
 }
 
+const SHORT_MONTH_FORMATTER = new Intl.DateTimeFormat('ru-RU', { month: 'short', timeZone: 'UTC' });
+
+// Месяц с графика приходит как календарная дата «2026-12-01» без времени.
+// Разбираем её как UTC, иначе в браузере с московским временем полночь
+// первого числа превращается в 21:00 предыдущего дня и подпись съезжает
+// на месяц назад (декабрь показывался как «нояб»).
+export function formatShortMonth(value: string): string {
+  if (!value) return '—';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T00:00:00Z`)
+    : parseApiDate(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return SHORT_MONTH_FORMATTER.format(date).replace('.', '');
+}
+
 export function formatDate(isoString: string, tz: string = MOSCOW_TIME_ZONE): string {
   if (!isoString) return '—';
   const date = parseIso(isoString);
