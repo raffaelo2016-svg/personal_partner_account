@@ -7,6 +7,7 @@ import { Outlet, Link, useNavigate, useLocation } from 'react-router';
 import { AlertTriangle, LayoutDashboard, Users, Settings, LogOut, ShieldCheck, Menu, X, CheckSquare, MessageSquare, CreditCard, Inbox, Newspaper, Handshake, Briefcase, UserCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import logo from '@/assets/logo-white.svg';
+import registeredMark from './login/reg.svg';
 import NotificationBell from '../components/NotificationBell';
 import Avatar from '../components/Avatar';
 import { useMyProfile } from '../hooks/useProfile';
@@ -111,7 +112,10 @@ export default function AdminLayout() {
   const sidebarContent = (
     <>
       <div className="p-4 border-b border-slate-700">
-        <img src={logo} alt="ЮРИТЕХ" className="h-[50px] w-auto mx-auto" />
+        <div className="relative w-fit lg:mx-auto">
+          <img src={logo} alt="ЮРИТЕХ®" className="h-[50px] w-auto" />
+          <img src={registeredMark} alt="" className="absolute -top-1 left-full ml-1 size-[14px] brightness-0 invert" />
+        </div>
       </div>
 
       <div className="p-4 border-b border-slate-700">
