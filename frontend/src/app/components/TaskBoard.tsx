@@ -135,7 +135,7 @@ export default function TaskBoard({ tasks, basePath, showPartner = false, showMa
                           <span className="ml-auto truncate">{task.partner_name}</span>
                         )}
                         {!showPartner && (
-                          <span className="ml-auto inline-flex items-center gap-1" title={isGatewayTask ? 'Задача ведётся в Битриксе' : undefined}>
+                          <span className="ml-auto inline-flex items-center gap-1">
                             {task.status === 'completed' ? (
                               <CheckCircle className="h-3 w-3 text-green-500" />
                             ) : rejected ? (

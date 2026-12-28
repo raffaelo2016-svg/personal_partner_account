@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../hooks/useTasks', () => ({
   useTask: () => ({ data: mocks.task.current, isLoading: false, isError: false }),
-  useTaskMessages: () => ({ data: [] }),
+  useTaskMessages: () => ({ data: mocks.task.current?.messages }),
   useUpdateTask: () => ({ mutateAsync: mocks.updateTask, isPending: false }),
   useTaskReview: () => ({ mutateAsync: mocks.reviewTask, isPending: false }),
   useChangeTaskStatus: () => ({ mutateAsync: mocks.changeStatus, isPending: false }),
@@ -85,15 +85,32 @@ describe('TaskDetail: задача из Битрикса', () => {
     mocks.reviewTask.mockReset();
   });
 
-  it('shows the partner actions and the Bitrix explanation for a gateway task', () => {
+  it('keeps task actions, author and client visible without integration details for partners', () => {
     renderTask(baseTask);
 
     expect(screen.getByRole('button', { name: 'Взять в работу' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Выполнено' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Отклонить' })).toBeInTheDocument();
-    expect(screen.getByText(/ведётся в Битриксе/i)).toBeInTheDocument();
-    expect(screen.getByText(/Автор задачи в Битриксе/i)).toBeInTheDocument();
+    expect(screen.getByText('Иванова Мария')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/битрикс|bitrix/i);
     expect(screen.getAllByText('ООО Ромашка').length).toBeGreaterThan(0);
+  });
+
+  it.each([false, true])('restricts sync details and message retries to admins (admin=%s)', (isAdmin) => {
+    renderTask({
+      ...baseTask,
+      permissions: { ...baseTask.permissions, is_admin: isAdmin },
+      bitrix_task_id: '123',
+      messages: [{
+        id: 'm1', task_id: baseTask.id, author_id: 'user-1', author_name: 'Партнёр',
+        author_role: 'partner', text: 'Документы готовы', created_at: baseTask.created_at,
+        is_mine: true, bitrix_sync_status: 'failed', bitrix_sync_error_code: 'TIMEOUT',
+      }],
+    });
+
+    expect(screen.getByText('Документы готовы')).toBeInTheDocument();
+    expect(/битрикс|bitrix/i.test(document.body.textContent ?? '')).toBe(isAdmin);
+    expect(Boolean(screen.queryByRole('button', { name: 'Отправить снова' }))).toBe(isAdmin);
   });
 
   it('does not call the endpoint while the reject reason is empty', async () => {
@@ -102,6 +119,7 @@ describe('TaskDetail: задача из Битрикса', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Отклонить' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Отклонить задачу')).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/битрикс|bitrix/i);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Отклонить' }));
 
@@ -184,7 +202,7 @@ describe('TaskDetail: задача из Битрикса', () => {
     expect(screen.queryByRole('button', { name: 'Отклонить' })).not.toBeInTheDocument();
   });
 
-  it('marks Bitrix status events and falls back to the Bitrix author', () => {
+  it('shows the status, reason and actor without the integration name', () => {
     renderTask({
       ...baseTask,
       status: 'rejected',
@@ -208,7 +226,7 @@ describe('TaskDetail: задача из Битрикса', () => {
 
     expect(screen.getAllByText('Иванова Мария').length).toBeGreaterThan(0);
     expect(
-      screen.getByText(/Статус изменён из Битрикса на «Отклонено». Причина: Нет документов от клиента/),
+      screen.getByText(/Статус изменён на «Отклонено». Причина: Нет документов от клиента/),
     ).toBeInTheDocument();
   });
 });
