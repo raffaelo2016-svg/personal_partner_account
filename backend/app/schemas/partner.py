@@ -54,6 +54,7 @@ class PartnerUpdate(BaseModel):
     court_fee_per_client: int | None = None
     payment_term_days: int | None = None
     free_client_limit: int | None = Field(default=None, ge=0, le=10_000)
+    promotion_extended_until: date | None = None
     status: PartnerStatus | None = None
 
     @field_validator("region")
@@ -83,6 +84,7 @@ class PartnerRead(BaseModel):
     free_client_limit: int = 0
     promotion_start_date: date | None = None
     promotion_end_date: date | None = None
+    promotion_extended_until: date | None = None
     status: str
     agent_id: str | None = None
     agent_name: str | None = None

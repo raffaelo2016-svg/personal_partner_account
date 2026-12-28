@@ -150,6 +150,98 @@ class TestCourtFeeSummary:
         assert summary["promotion_active"] is False
         assert summary["promotion_end_date"] == end.isoformat()
 
+    async def test_admin_extension_keeps_promotion_active_until_new_end_date(
+        self,
+        client: AsyncClient,
+        partner_token,
+        partner,
+        admin_token,
+        monkeypatch,
+    ):
+        async with async_session_test() as session:
+            saved_partner = await session.get(type(partner), partner.id)
+            saved_partner.free_client_limit = 10
+            await session.commit()
+
+        await create_client(client, partner_token, full_name="Первый клиент")
+        base_end = add_calendar_month(moscow_today())
+        extended_end = base_end + timedelta(days=31)
+
+        resp = await client.put(
+            f"/api/v1/admin/partners/{partner.id}",
+            json={"promotion_extended_until": extended_end.isoformat()},
+            headers=auth(admin_token),
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["promotion_extended_until"] == extended_end.isoformat()
+        assert data["promotion_end_date"] == extended_end.isoformat()
+
+        # Клиент после автоматического месяца, но до даты продления, — бесплатный.
+        monkeypatch.setattr(finance_service, "moscow_today", lambda: base_end + timedelta(days=10))
+        await create_client(client, partner_token, full_name="Клиент в продлённый период")
+
+        fees = (await client.get("/api/v1/finance/court-fees", headers=auth(partner_token))).json()["items"]
+        by_name = {fee["client_name"]: fee for fee in fees}
+        assert by_name["Клиент в продлённый период"]["status"] == "promo_free"
+
+        summary = (await client.get("/api/v1/finance/court-fees/summary", headers=auth(partner_token))).json()
+        assert summary["promotion_active"] is True
+        assert summary["promotion_end_date"] == extended_end.isoformat()
+        assert summary["free_clients_remaining"] == 8
+
+        # После даты продления льгота заканчивается.
+        monkeypatch.setattr(finance_service, "moscow_today", lambda: extended_end + timedelta(days=1))
+        await create_client(client, partner_token, full_name="Клиент после продления")
+
+        fees = (await client.get("/api/v1/finance/court-fees", headers=auth(partner_token))).json()["items"]
+        by_name = {fee["client_name"]: fee for fee in fees}
+        assert by_name["Клиент после продления"]["status"] == "unpaid"
+        summary = (await client.get("/api/v1/finance/court-fees/summary", headers=auth(partner_token))).json()
+        assert summary["promotion_active"] is False
+        assert summary["promotion_end_date"] == extended_end.isoformat()
+
+    async def test_admin_extension_validates_base_period_and_can_be_cleared(
+        self,
+        client: AsyncClient,
+        partner_token,
+        partner,
+        admin_token,
+    ):
+        async with async_session_test() as session:
+            saved_partner = await session.get(type(partner), partner.id)
+            saved_partner.free_client_limit = 10
+            await session.commit()
+
+        await create_client(client, partner_token, full_name="Первый клиент")
+        base_end = add_calendar_month(moscow_today())
+        extended_end = base_end + timedelta(days=30)
+
+        too_early = await client.put(
+            f"/api/v1/admin/partners/{partner.id}",
+            json={"promotion_extended_until": base_end.isoformat()},
+            headers=auth(admin_token),
+        )
+        assert too_early.status_code == 400
+        assert "позже" in too_early.json()["detail"]
+
+        accepted = await client.put(
+            f"/api/v1/admin/partners/{partner.id}",
+            json={"promotion_extended_until": extended_end.isoformat()},
+            headers=auth(admin_token),
+        )
+        assert accepted.status_code == 200
+        assert accepted.json()["promotion_extended_until"] == extended_end.isoformat()
+
+        cleared = await client.put(
+            f"/api/v1/admin/partners/{partner.id}",
+            json={"promotion_extended_until": None},
+            headers=auth(admin_token),
+        )
+        assert cleared.status_code == 200
+        assert cleared.json()["promotion_extended_until"] is None
+        assert cleared.json()["promotion_end_date"] == base_end.isoformat()
+
 
 class TestDebtBanner:
     async def test_structure(self, client: AsyncClient, partner_token):

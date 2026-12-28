@@ -52,6 +52,9 @@ class Partner(Base, TimestampMixin, SoftDeleteMixin):
     free_client_limit: Mapped[int] = mapped_column(default=0)
     promotion_start_date: Mapped[date | None] = mapped_column(default=None)
     promotion_end_date: Mapped[date | None] = mapped_column(default=None)
+    # Индивидуальное продление льготного месяца: дата окончания льготы,
+    # назначенная администратором сверх автоматического расчёта.
+    promotion_extended_until: Mapped[date | None] = mapped_column(default=None)
     status: Mapped[str] = mapped_column(String(20), default="pending")
 
     agent_banner_hidden: Mapped[bool] = mapped_column(default=False, server_default=false())

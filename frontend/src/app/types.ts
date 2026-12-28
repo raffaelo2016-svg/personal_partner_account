@@ -35,6 +35,7 @@ export interface Partner {
   free_client_limit: number;
   promotion_start_date?: string | null;
   promotion_end_date?: string | null;
+  promotion_extended_until?: string | null;
   status: PartnerStatus;
   agent_id?: string | null;
   agent_name?: string | null;
@@ -102,6 +103,7 @@ export interface PartnerUpdate {
   court_fee_per_client?: number;
   payment_term_days?: number;
   free_client_limit?: number;
+  promotion_extended_until?: string | null;
   status?: PartnerStatus;
 }
 

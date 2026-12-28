@@ -4,7 +4,7 @@ import structlog
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import DuplicateEmail, NotFound
+from app.core.exceptions import DuplicateEmail, NotFound, ValidationError
 from app.core.security import hash_password
 from app.core.time import moscow_today
 from app.models.client import Client
@@ -23,7 +23,10 @@ from app.schemas.partner import (
 from app.services.audit import audit_log
 from app.services.avatar_service import build_avatar_url
 from app.services.client_service import COMPLETED_STATUSES
-from app.services.promotion_service import sync_promotion_period
+from app.services.promotion_service import (
+    get_base_promotion_period,
+    sync_promotion_period,
+)
 from app.validation.regions import timezone_for_region
 
 logger = structlog.get_logger()
@@ -428,6 +431,7 @@ def _partner_to_read(
         free_client_limit=partner.free_client_limit,
         promotion_start_date=partner.promotion_start_date,
         promotion_end_date=partner.promotion_end_date,
+        promotion_extended_until=partner.promotion_extended_until,
         status=partner.status,
         agent_id=str(partner.agent_id) if partner.agent_id else None,
         agent_name=agent_name,
@@ -524,6 +528,8 @@ async def update_partner(session: AsyncSession, partner_id: str, data: PartnerUp
     court_fee_submitted = "court_fee_per_client" in update_data
     payment_term_submitted = "payment_term_days" in update_data
     region_submitted = "region" in update_data
+    extension_submitted = "promotion_extended_until" in update_data
+    extension_value = update_data.pop("promotion_extended_until", None)
     for key, value in update_data.items():
         if hasattr(partner, key):
             setattr(partner, key, value if not hasattr(value, "value") else value.value)
@@ -532,7 +538,23 @@ async def update_partner(session: AsyncSession, partner_id: str, data: PartnerUp
 
     if partner.free_client_limit <= 0:
         partner.free_client_limit = 0
-    if "free_client_limit" in update_data:
+        # Без льготного периода индивидуальное продление не имеет смысла.
+        partner.promotion_extended_until = None
+    elif extension_submitted:
+        if extension_value is None:
+            partner.promotion_extended_until = None
+        else:
+            _, base_end = await get_base_promotion_period(session, partner)
+            if base_end is None:
+                raise ValidationError("Сначала добавьте первого клиента — с его даты начнётся льготный месяц")
+            if extension_value <= base_end:
+                raise ValidationError("Дата продления должна быть позже автоматического окончания льготного месяца")
+            if extension_value < moscow_today():
+                raise ValidationError("Дата продления уже прошла")
+            partner.promotion_extended_until = extension_value
+
+    promotion_changed = "free_client_limit" in update_data or extension_submitted
+    if promotion_changed:
         await sync_promotion_period(session, partner)
 
     await session.flush()
@@ -545,7 +567,7 @@ async def update_partner(session: AsyncSession, partner_id: str, data: PartnerUp
             sync_amount=court_fee_submitted,
             sync_due_date=payment_term_submitted,
         )
-    if "free_client_limit" in update_data:
+    if promotion_changed:
         from app.services.promotion_recalculation import apply_promotion_to_open_fees
 
         await apply_promotion_to_open_fees(session, partner)

@@ -101,6 +101,7 @@ function EditPartnerModal({
   const [paymentDays, setPaymentDays] = useState(String(partner.payment_term_days));
   const [promotionEnabled, setPromotionEnabled] = useState(partner.free_client_limit > 0);
   const [freeClientLimit, setFreeClientLimit] = useState(String(partner.free_client_limit || 10));
+  const [promotionExtendedUntil, setPromotionExtendedUntil] = useState(partner.promotion_extended_until ?? '');
 
   const handleSave = () => {
     if (!courtFee || Number(courtFee) <= 0 || !paymentDays || Number(paymentDays) <= 0) {
@@ -130,6 +131,7 @@ function EditPartnerModal({
       court_fee_per_client: Math.round(Number(courtFee) * 100),
       payment_term_days: Number(paymentDays),
       free_client_limit: promotionEnabled ? Number(freeClientLimit) : 0,
+      promotion_extended_until: promotionEnabled ? promotionExtendedUntil || null : null,
     };
 
     updatePartner.mutate(
@@ -342,12 +344,33 @@ function EditPartnerModal({
                       onChange={(e) => setFreeClientLimit(e.target.value)}
                     />
                   </div>
+                  <div>
+                    <label className={labelCls}>Продлить льготу до (необязательно)</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="date"
+                        className={inputCls}
+                        value={promotionExtendedUntil}
+                        onChange={(e) => setPromotionExtendedUntil(e.target.value)}
+                      />
+                      {promotionExtendedUntil ? (
+                        <button
+                          type="button"
+                          onClick={() => setPromotionExtendedUntil('')}
+                          className="px-3 py-2 text-xs text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50"
+                        >
+                          Сбросить
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
                   <p className="sm:col-span-2 text-xs text-gray-500 flex items-start gap-1.5">
                     <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
                       Льгота действует один календарный месяц с даты добавления первого клиента
-                      и до {freeClientLimit || '0'} первых клиентов. Что закончится раньше — то и
-                      завершит льготу. Неиспользованный остаток после окончания месяца сгорает.
+                      (или до указанной даты продления) и до {freeClientLimit || '0'} первых клиентов.
+                      Что закончится раньше — то и завершит льготу. Неиспользованный остаток после
+                      окончания льготы сгорает.
                     </span>
                   </p>
                 </div>
@@ -784,7 +807,7 @@ export default function AdminPartnerDetails() {
                     </p>
                     <p className="text-sm text-emerald-800 mt-1">
                       {partner.promotion_start_date && partner.promotion_end_date
-                        ? `Период: ${formatDateOnly(partner.promotion_start_date)} — ${formatDateOnly(partner.promotion_end_date)}`
+                        ? `Период: ${formatDateOnly(partner.promotion_start_date)} — ${formatDateOnly(partner.promotion_end_date)}${partner.promotion_extended_until ? ' (продлён)' : ''}`
                         : 'Месяц начнётся с даты добавления первого клиента'}
                     </p>
                     <p className="text-xs text-emerald-700 mt-2">

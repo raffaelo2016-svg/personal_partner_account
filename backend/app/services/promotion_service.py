@@ -17,7 +17,7 @@ def add_calendar_month(value: date) -> date:
     return date(year, month, day)
 
 
-async def get_promotion_period(
+async def get_base_promotion_period(
     session: AsyncSession,
     partner: Partner,
 ) -> tuple[date | None, date | None]:
@@ -25,7 +25,8 @@ async def get_promotion_period(
 
     The first client is the first court fee ever created for the partner,
     including a fee whose client was deleted later: the period must not start
-    over after the client disappears.
+    over after the client disappears. The end date is exactly one calendar
+    month after the start, without a manually granted extension.
     """
     if partner.free_client_limit <= 0:
         return None, None
@@ -38,6 +39,21 @@ async def get_promotion_period(
 
     start = moscow_today(first_created_at)
     return start, add_calendar_month(start)
+
+
+async def get_promotion_period(
+    session: AsyncSession,
+    partner: Partner,
+) -> tuple[date | None, date | None]:
+    """Return the effective promotion period, including an admin extension."""
+    start, end = await get_base_promotion_period(session, partner)
+    if start is None or end is None:
+        return start, end
+
+    extended_until = partner.promotion_extended_until
+    if extended_until is not None and extended_until > end:
+        end = extended_until
+    return start, end
 
 
 async def sync_promotion_period(
