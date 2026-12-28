@@ -207,6 +207,7 @@ class TestCourtFeeSummary:
         partner_token,
         partner,
         admin_token,
+        monkeypatch,
     ):
         async with async_session_test() as session:
             saved_partner = await session.get(type(partner), partner.id)
@@ -232,6 +233,27 @@ class TestCourtFeeSummary:
         )
         assert accepted.status_code == 200
         assert accepted.json()["promotion_extended_until"] == extended_end.isoformat()
+
+        # После окончания продления можно сохранять карточку с прежней датой,
+        # но назначить уже прошедшую новую дату нельзя.
+        from app.services import partner_service
+
+        monkeypatch.setattr(partner_service, "moscow_today", lambda: extended_end + timedelta(days=10))
+        past_new = await client.put(
+            f"/api/v1/admin/partners/{partner.id}",
+            json={"promotion_extended_until": (extended_end + timedelta(days=5)).isoformat()},
+            headers=auth(admin_token),
+        )
+        assert past_new.status_code == 400
+        assert "прошла" in past_new.json()["detail"]
+
+        saved = await client.put(
+            f"/api/v1/admin/partners/{partner.id}",
+            json={"promotion_extended_until": extended_end.isoformat()},
+            headers=auth(admin_token),
+        )
+        assert saved.status_code == 200
+        assert saved.json()["promotion_extended_until"] == extended_end.isoformat()
 
         cleared = await client.put(
             f"/api/v1/admin/partners/{partner.id}",

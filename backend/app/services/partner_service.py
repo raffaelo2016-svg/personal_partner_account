@@ -530,6 +530,9 @@ async def update_partner(session: AsyncSession, partner_id: str, data: PartnerUp
     region_submitted = "region" in update_data
     extension_submitted = "promotion_extended_until" in update_data
     extension_value = update_data.pop("promotion_extended_until", None)
+    audit_details = dict(update_data)
+    if extension_submitted:
+        audit_details["promotion_extended_until"] = extension_value.isoformat() if extension_value else None
     for key, value in update_data.items():
         if hasattr(partner, key):
             setattr(partner, key, value if not hasattr(value, "value") else value.value)
@@ -549,7 +552,7 @@ async def update_partner(session: AsyncSession, partner_id: str, data: PartnerUp
                 raise ValidationError("Сначала добавьте первого клиента — с его даты начнётся льготный месяц")
             if extension_value <= base_end:
                 raise ValidationError("Дата продления должна быть позже автоматического окончания льготного месяца")
-            if extension_value < moscow_today():
+            if extension_value < moscow_today() and extension_value != partner.promotion_extended_until:
                 raise ValidationError("Дата продления уже прошла")
             partner.promotion_extended_until = extension_value
 
@@ -579,13 +582,13 @@ async def update_partner(session: AsyncSession, partner_id: str, data: PartnerUp
         action="update_partner",
         target_id=str(partner.id),
         target_type="partner",
-        details=update_data,
+        details=audit_details,
     )
     logger.info(
         "partner_updated",
         partner_id=str(partner.id),
-        fields=list(update_data.keys()),
-        new_status=update_data.get("status"),
+        fields=list(audit_details.keys()),
+        new_status=audit_details.get("status"),
     )
 
     return await get_partner(session, partner_id)
