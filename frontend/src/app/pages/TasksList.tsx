@@ -1,14 +1,13 @@
 import { useState, useCallback, useMemo, useEffect } from 'react';
-import { CheckSquare, Plus, Calendar, User, AlertCircle, Clock, CheckCircle, Filter, Search, X, Loader2, Trash2, Edit2, LayoutGrid, List, Info, XCircle } from 'lucide-react';
+import { CheckSquare, Plus, Calendar, User, AlertCircle, Clock, CheckCircle, Filter, Search, X, Loader2, Trash2, Edit2, LayoutGrid, List, XCircle } from 'lucide-react';
 import { Link } from 'react-router';
-import { useInfiniteTasks, useTaskStats, useCreateTask, useUpdateTask, useDeleteTask, useRetryTaskBitrix } from '../hooks/useTasks';
+import { useInfiniteTasks, useTaskStats, useCreateTask, useUpdateTask, useDeleteTask } from '../hooks/useTasks';
 import { useClients } from '../hooks/useClients';
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
 import { toast } from 'sonner';
 import CustomSelect from '../components/ui/CustomSelect';
 import { formatTaskDeadline, isTaskOverdue, taskDeadlineFields, taskDeadlinePayload, taskDeadlineTimestamp, taskDisplayStatus } from '../utils/taskDeadline';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
-import BitrixSyncStatus from '../components/BitrixSyncStatus';
 import TaskBoard from '../components/TaskBoard';
 
 export default function TasksList() {
@@ -40,7 +39,6 @@ export default function TasksList() {
   const createTaskMutation = useCreateTask();
   const updateTaskMutation = useUpdateTask();
   const deleteTaskMutation = useDeleteTask();
-  const retryTaskMutation = useRetryTaskBitrix();
 
   const loadMore = useCallback(() => { if (hasNextPage) fetchNextPage(); }, [hasNextPage, fetchNextPage]);
   const sentinelRef = useIntersectionObserver(loadMore, !!hasNextPage && !isFetchingNextPage);
@@ -165,8 +163,6 @@ export default function TasksList() {
     displayStatus: taskDisplayStatus(t),
     createdAt: t.created_at,
     completedAt: t.completed_at ?? undefined,
-    bitrixSyncStatus: t.bitrix_sync_status,
-    bitrixSyncErrorCode: t.bitrix_sync_error_code,
     origin: t.origin,
     bitrixAuthorName: t.bitrix_author_name,
     rejectReason: t.reject_reason,
@@ -449,7 +445,7 @@ export default function TasksList() {
                         task.origin === 'bitrix_gateway' ? (
                           <span
                             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border ${statusInfo.color}`}
-                            title="Задача ведётся в Битриксе — статус меняется в карточке задачи"
+                            title="Статус можно изменить в карточке задачи"
                           >
                             <StatusIcon className="w-4 h-4" />
                             {statusInfo.label}
@@ -534,25 +530,6 @@ export default function TasksList() {
                   {task.status === 'rejected' && task.rejectReason && (
                     <p className="mt-2 text-sm text-red-700">Причина отклонения: {task.rejectReason}</p>
                   )}
-                  <div className="mt-3">
-                    {task.origin === 'bitrix_gateway' ? (
-                      <p className="flex items-center gap-1.5 text-xs text-gray-500">
-                        <Info className="w-3.5 h-3.5" />
-                        Задача ведётся в Битриксе — название и срок меняются там, в кабинете доступен только статус
-                      </p>
-                    ) : (
-                      <BitrixSyncStatus
-                        compact
-                        status={task.bitrixSyncStatus}
-                        errorCode={task.bitrixSyncErrorCode}
-                        isRetrying={retryTaskMutation.isPending && retryTaskMutation.variables === task.id}
-                        onRetry={task.assignedTo === 'partner' ? undefined : () => retryTaskMutation.mutate(task.id, {
-                          onSuccess: () => toast.success('Задача снова поставлена в очередь Битрикс24'),
-                          onError: () => toast.error('Не удалось повторить отправку задачи'),
-                        })}
-                      />
-                    )}
-                  </div>
                 </div>
               </div>
             </div>

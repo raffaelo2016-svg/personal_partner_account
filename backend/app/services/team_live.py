@@ -63,6 +63,7 @@ async def live(ws: WebSocket):
                     heartbeat = monotonic()
                     now = time()
                     await redis.zadd("team:online", {key: now})
+                    await redis.set(f"team:last:{uid}", str(int(now)), ex=2592000)
                     await redis.zremrangebyscore("team:online", 0, now - 40)
                     peers = {k.split(":")[0] for k in await redis.zrange("team:online", 0, -1)}
                     await ws.send_json({"type": "online", "ids": list(peers)})

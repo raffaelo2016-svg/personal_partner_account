@@ -10,7 +10,7 @@ export const home='/admin/team'
 export const chats='/admin/chat/team'
 export const linkTo = (id:string) => chats+'?room='+id
 export type Person={
-  role?:string; id:string; name:string; position:string|null; active:boolean; department:string|null
+  last_seen?:number; role?:string; id:string; name:string; position:string|null; active:boolean; department:string|null
   manager:string|null; head:boolean; presence:'normal'|'busy'|'dnd'; favourite:boolean
   avatar:boolean; email:string; phone:string|null; hours:string|null; bio:string|null
   extension:string|null; topics:string[]; manage_team:boolean|null
@@ -21,10 +21,19 @@ export type Directory={people:Person[];departments:Unit[];topics:Topic[];me:stri
 export type Room={
   id:string; title:string|null; group:boolean; owner:string|null; users:string[]
   review?:boolean; start?:number; period:string; seq:number; seen:number; unread:number; first:number|null; muted:boolean
+  admins?:string[]; info?:{photo?:string; description?:string}
+  prefs?:{pin?:boolean; star?:boolean; unread?:boolean}; mute_until?:string
+  author?:string; delivered?:number; dnd?:boolean; mentioned?:boolean
   peer_read:number|null; preview:string; updated:string
 }
 export type FileInfo={id:string;name:string;mime:string;size:number}
-export type Post={id:string;seq:number;author:string;body:string;sent:string;system:boolean;files:FileInfo[]}
+export type Quote={id:string;seq:number;author:string;body:string;names:string[]}
+export type Receipt={user:string;seen:boolean;delivered:boolean;received?:string;opened?:string}
+export type Post={
+  room:string;reply?:Quote;receipts?:Receipt[];reactions?:Record<string,string[]>;mentions?:string[]
+  edited?:string;deleted?:boolean;hidden?:boolean;forwarded?:boolean;pinned?:boolean
+  poll?:{options:string[];votes:Record<string,number>}
+  id:string;seq:number;author:string;body:string;sent:string;system:boolean;files:FileInfo[]}
 export function normal(value:string){
   return value.toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/g,' ').trim()
 }
@@ -61,6 +70,7 @@ export function typing(id:string){
 }
 export function useLive(available:boolean){
   const token=useAuthStore(s=>s.accessToken)
+  useTeamAlerts(available)
   const uid=useAuthStore(s=>s.user?.id)
   const qc=useQueryClient()
   useEffect(()=>{
@@ -112,4 +122,49 @@ export function useOnline(){
     return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}
   },[])
   return online
+}
+
+function useTeamAlerts(available:boolean){
+  const uid=useAuthStore(s=>s.user?.id)
+  const {data, dataUpdatedAt}=useRooms()
+  const [last]=useState(()=>new Map<string,number>())
+  const [pending]=useState(()=>new Set<string>())
+  useEffect(()=>{
+    if(!available||!uid||!data){last.clear();return}
+    const ready=last.has('ready')
+    for(const r of data){
+      const previous=last.get(r.period)??0
+      last.set(r.period,r.seq)
+      if(!r.first)continue
+      const since=Math.max(r.start||1,(r.delivered??r.seen)+1)
+      // Acknowledge only after the device actually receives the message batch.
+      if(since<=r.seq&&!pending.has(r.period)){
+        pending.add(r.period)
+        void get<Post[]>('/rooms/'+r.id+'/messages?before='+Math.min(since+50,r.seq+1))
+          .then(batch=>{
+            const tail=batch[batch.length-1]
+            if(tail&&useAuthStore.getState().user?.id===uid)return put('/rooms/'+r.id+'/delivered?seq='+tail.seq)
+          }).catch(()=>{}).finally(()=>pending.delete(r.period))
+      }
+      if(!ready||previous>=r.seq||r.author===uid||!r.author||r.muted||r.dnd)continue
+      const active=document.hasFocus()&&location.pathname===chats&&new URLSearchParams(location.search).get('room')===r.id
+      if(active&&!r.mentioned)continue
+      const title=r.mentioned?'Вас упомянули в группе':'Новое сообщение команды'
+      const open=()=>location.assign(linkTo(r.id)+'&seq='+r.seq)
+      toast(title,{id:r.period,description:r.title||'Личный диалог',action:{label:'Открыть',onClick:open}})
+      if(!document.hasFocus()&&'Notification' in window&&Notification.permission==='granted'&&!localStorage.getItem('team-device')){
+        try{const n=new Notification(title,{tag:r.id,silent:true});n.onclick=()=>{window.focus();open();n.close()}}catch{/* mobile uses Web Push */}
+      }
+      if(localStorage.getItem('tm-sound:'+uid)!=='off'&&window.AudioContext&&navigator.userActivation?.hasBeenActive){
+        const ctx=new AudioContext()
+        const tone=ctx.createOscillator(), gain=ctx.createGain()
+        tone.frequency.value=720
+        gain.gain.setValueAtTime(.05,ctx.currentTime)
+        gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.18)
+        tone.connect(gain).connect(ctx.destination)
+        tone.start();tone.stop(ctx.currentTime+.2);tone.onended=()=>void ctx.close()
+      }
+    }
+    last.set('ready',1)
+  },[available,uid,dataUpdatedAt,data,last,pending])
 }

@@ -27,8 +27,8 @@ beforeEach(()=>{
   vi.resetAllMocks()
   vi.mocked(api.get).mockResolvedValue({data:[]})
   vi.mocked(api.put).mockResolvedValue({data:{}})
-  HTMLDialogElement.prototype.showModal=vi.fn()
-  HTMLDialogElement.prototype.close=vi.fn()
+  HTMLDialogElement.prototype.showModal=function(){this.open=true}
+  HTMLDialogElement.prototype.close=function(){this.open=false}
 })
 afterEach(()=>{cleanup();vi.restoreAllMocks()})
 
@@ -117,5 +117,67 @@ describe('Команда',()=>{
     expect(payloads).toHaveLength(2)
     expect(payloads[0].get('request_id')).toEqual(payloads[1].get('request_id'))
     expect(payloads[0].get('text')).toBe('Проверим публикацию')
+  })
+})
+
+describe('Рабочая переписка',()=>{
+  const post={id:'post',room:'r',author:'1',seq:1,sent:'2026-12-28T08:00:00Z',body:'Проверьте заявление',files:[],system:false}
+  const second={...room,id:'second',period:'q',users:['0','2']}
+  function chat(list=[post]){
+    vi.mocked(api.get).mockResolvedValue({data:list})
+    vi.mocked(api.post).mockResolvedValue({data:{seq:2}})
+    mount(<ChatView d={d} rooms={[{...room,seq:1,seen:1},second]} drafts={new Map()} reload={reload}
+      preferences={vi.fn()} compose={vi.fn()}/>,'/admin/chat/team?room=r')
+  }
+  it('вставляет документы из Files и items без фокуса в поле, отправляет ответ с цитатой',async()=>{
+    chat()
+    fireEvent.click(await screen.findByText(post.body))
+    const doc=new File(['%PDF-1.7'],'Договор.pdf',{type:'application/pdf'})
+    const png=new File(['png'],'Снимок.png',{type:'image/png'})
+    fireEvent.paste(document.body,{clipboardData:{files:[doc],items:[{kind:'file',getAsFile:()=>doc}]}})
+    fireEvent.paste(document.body,{clipboardData:{files:[],items:[{kind:'file',getAsFile:()=>png}]}})
+    expect(screen.getByLabelText('Убрать Договор.pdf')).toBeVisible()
+    expect(screen.getByLabelText('Убрать Снимок.png')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Сообщение'),{target:{value:'Готово'}})
+    fireEvent.click(screen.getByLabelText('Отправить'))
+    await waitFor(()=>expect(screen.getByLabelText('Сообщение')).toHaveValue(''))
+    const payload=vi.mocked(api.post).mock.calls[0][1] as FormData
+    expect(payload.getAll('files')).toHaveLength(2)
+    expect(payload.get('reply_to')).toBe('post')
+    expect(screen.queryByLabelText('Отменить ответ')).toBeNull()
+  })
+  it('отделяет черновики и не перехватывает вставку в поиске',async()=>{
+    chat()
+    const search=screen.getByLabelText('Чат или участник')
+    const f=new File(['rtf'],'Акт.rtf')
+    fireEvent.paste(search,{clipboardData:{files:[f]}})
+    expect(screen.queryByLabelText('Убрать Акт.rtf')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Сообщение'),{target:{value:'Проверка'}})
+    fireEvent.click(screen.getByText('Юрист 2'))
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('')
+    fireEvent.click(screen.getByText('Семён Иванов'))
+    expect(screen.getByLabelText('Сообщение')).toHaveValue('Проверка')
+  })
+  it('различает подтверждение доставки и чтения',async()=>{
+    chat([{...post,author:'0',...{receipts:[{user:'1',delivered:true,seen:false}]}}])
+    fireEvent.click(await screen.findByText('Доставлено'))
+    expect(screen.getByText('Не прочитано')).toBeVisible()
+  })
+  it('открывает меню правой кнопкой и отправляет реакцию',async()=>{
+    chat()
+    fireEvent.contextMenu(await screen.findByText(post.body))
+    fireEvent.click(screen.getByText('👍'))
+    expect(api.post).toHaveBeenCalledWith('/team/rooms/r/actions',expect.objectContaining({ids:['post'],value:'👍',action:'react'}))
+  })
+  it('добавляет вложение перетаскиванием и позволяет его убрать',()=>{
+    chat()
+    fireEvent.drop(document.querySelector('.tm-dialog')!,{dataTransfer:{files:[new File(['data'],'Иск.docx')]}})
+    fireEvent.click(screen.getByLabelText('Убрать Иск.docx'))
+    expect(screen.getByLabelText('Отправить')).toBeDisabled()
+  })
+  it('показывает голосование и даёт изменить выбор',async()=>{
+    chat([{...post,...{poll:{options:['Утром','Вечером'],votes:{'0':0}}}}])
+    fireEvent.click(await screen.findByText(/Вечером/))
+    expect(api.post).toHaveBeenCalledWith('/team/rooms/r/actions',expect.objectContaining({ids:['post'],action:'vote',value:'1'}))
   })
 })

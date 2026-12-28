@@ -125,8 +125,12 @@ async def revoke_staff(db: AsyncSession, uid: UUID, actor: UUID, name: str):
             await remove_member(db, room, members, uid, actor, name)
 
 
+def muted(member):
+    return member.muted and (member.mute_until is None or member.mute_until > datetime.now(UTC))
+
+
 async def queue_push(db, post, members):
-    ids = [k for k, m in members.items() if k != post.author and not m.muted]
+    ids = [k for k, m in members.items() if k != post.author and not muted(m)]
     devices = await db.scalars(
         select(Device)
         .join(User, User.id == Device.user_id)

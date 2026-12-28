@@ -45,6 +45,7 @@ class Favourite(Base):
 
 class Thread(Base, TimestampMixin):
     __tablename__ = "team_threads"
+    info: Mapped[dict | None] = mapped_column(JSON)
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     pair: Mapped[str | None] = mapped_column(String(73), unique=True)
     title: Mapped[str | None] = mapped_column(String(80))
@@ -56,6 +57,9 @@ class Thread(Base, TimestampMixin):
 
 class Member(Base):
     __tablename__ = "team_members"
+    prefs: Mapped[dict | None] = mapped_column(JSON)
+    mute_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    delivered: Mapped[int | None]
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     thread: Mapped[uuid.UUID] = mapped_column(ForeignKey("team_threads.id"), index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
@@ -69,11 +73,15 @@ class Member(Base):
 
 class Post(Base):
     __tablename__ = "team_posts"
+    details: Mapped[dict | None] = mapped_column(JSON)
+    pinned: Mapped[bool | None]
+    deleted: Mapped[bool | None]
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     thread: Mapped[uuid.UUID] = mapped_column(ForeignKey("team_threads.id"))
     seq: Mapped[int]
     author: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     request_id: Mapped[uuid.UUID] = mapped_column(default=uuid.uuid4)
+    reply_to: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("team_posts.id", ondelete="SET NULL"))
     body: Mapped[str] = mapped_column(String(4000))
     system: Mapped[bool] = mapped_column(default=False)
     sent: Mapped[datetime] = mapped_column(UTCDateTime)
@@ -82,6 +90,7 @@ class Post(Base):
 
 class Attachment(Base):
     __tablename__ = "team_attachments"
+    source: Mapped[uuid.UUID | None]
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     post: Mapped[uuid.UUID] = mapped_column(ForeignKey("team_posts.id"), index=True)
     name: Mapped[str] = mapped_column(String(255))
@@ -105,3 +114,12 @@ class Delivery(Base):
     device: Mapped[uuid.UUID] = mapped_column(ForeignKey("team_devices.id", ondelete="CASCADE"), primary_key=True)
     attempts: Mapped[int] = mapped_column(default=0)
     due: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+
+
+class PostState(Base):
+    __tablename__ = "team_post_states"
+    post: Mapped[uuid.UUID] = mapped_column(ForeignKey("team_posts.id"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    hidden: Mapped[bool | None]
+    received: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    opened: Mapped[datetime | None] = mapped_column(UTCDateTime)

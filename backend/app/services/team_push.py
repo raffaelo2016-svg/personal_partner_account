@@ -13,7 +13,7 @@ from app.database import async_session
 from app.models.individual import Individual, IndividualDelivery, IndividualEvent, IndividualRead
 from app.models.team import Delivery, Device, Member, Post, Staff
 from app.models.user import User
-from app.services.team import allowed
+from app.services.team import allowed, muted
 
 log = structlog.get_logger()
 
@@ -27,7 +27,7 @@ async def deliver(db, send):
         return False
     device = await db.get(Device, job.device)
     post = await db.get(Post, job.post)
-    if not device or not post:
+    if not device or not post or post.deleted:
         await db.delete(job)
         return True
     uid = device.user_id
@@ -38,18 +38,18 @@ async def deliver(db, send):
             Member.end.is_(None),
             Member.start <= post.seq,
             Member.seen < post.seq,
-            Member.muted.is_(False),
         )
     )
     staff = await db.get(Staff, uid)
-    if member and allowed(await db.get(User, uid)) and not (staff and staff.presence == "dnd"):
+    if member and not muted(member) and allowed(await db.get(User, uid)) and not (staff and staff.presence == "dnd"):
         payload = dict(
             event=str(post.id),
             user=str(uid),
             room=str(post.thread),
             seq=post.seq,
             silent=device.silent,
-            body=(post.body[:90] if device.preview else "") or "Новое сообщение",
+            body=(post.body[:90] if device.preview else "")
+            or ("Вас упомянули" if str(uid) in (post.details or {}).get("mentions", []) else "Новое сообщение"),
         )
         return await dispatch(db, send, device, job, payload, now)
     await db.delete(job)
