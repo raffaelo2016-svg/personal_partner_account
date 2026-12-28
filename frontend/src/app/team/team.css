@@ -19,11 +19,13 @@
 .tm-title{margin-bottom:20px}
 .tm-panel,.tm-modal{background:white;border:1px solid var(--line);border-radius:20px;box-shadow:var(--depth);padding:18px}
 .tm-columns{display:grid;grid-template-columns:minmax(0,1fr) clamp(270px,27%,345px);align-items:start;gap:20px}
-.tm :is(.tm-primary,.tm-soft,.tm-icon,.tm-tabs a,.tm-tabs button){
+.tm :where(.tm-primary,.tm-soft,.tm-icon,.tm-tabs a,.tm-tabs button){
   display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
   padding:0 15px;border-radius:12px;font-weight:600;text-decoration:none;color:var(--blue);
 }
-.tm .tm-primary{background:linear-gradient(145deg,#387bf8,#1d4fc8);box-shadow:inset 0 1px #ffffff55,0 4px 9px #235cd82e;color:#fff}
+.tm .tm-primary{background:linear-gradient(145deg,#2968df,#1d4fc8);box-shadow:inset 0 1px #ffffff55,0 4px 9px #235cd82e;color:#fff}
+.tm .tm-primary>svg{flex:none;stroke-width:2.5}
+.tm .tm-primary:disabled{background:#617598;box-shadow:none;opacity:1}
 .tm .tm-primary:hover:not(:disabled){box-shadow:inset 0 1px #ffffff66,0 5px 15px #235cd855}
 .tm .tm-soft{background:#edf4ff}
 .tm .tm-icon{padding:0;height:44px;width:44px;flex:none;background:#f1f6ff}
@@ -57,7 +59,8 @@
 .tm-cover{height:98px;margin:-18px -18px -48px;display:flex;justify-content:flex-end;padding:10px;position:relative}
 .tm-cover:before,.tm-cover:after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 42%,#ffffff14 42%,#ffffff09 68%,transparent 68%)}
 .tm-cover:after{transform:scaleX(-1)}
-.tm-cover .tm-icon{background:#ffffff25;color:white}
+.tm-cover .tm-icon{background:#102c6399;color:white}
+.tm-cover .tm-icon:hover{background:#102c63cc}
 .tm-profile>.tm-face{border:4px solid white;box-shadow:var(--depth);position:relative;margin-bottom:10px}
 .tm-profile p{margin:5px 0;color:var(--muted)}
 .tm-profile>:is(.tm-soft,.tm-primary),.tm-modal>.tm-primary{margin-top:13px;width:100%}
@@ -85,6 +88,8 @@
 .tm-chat .tm-bell{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:11px;background:#eef3fa;color:#355f95}
 .tm-chat .tm-bell:hover{color:#1753d9;background:#e2edff}
 .tm-chat .tm-compose{padding:0;min-height:43px;width:43px;flex:none}
+.tm-chat .tm-send .tm-primary{width:48px;padding:0;flex:none}
+.tm-send .tm-primary>svg,.tm-compose>svg{width:22px;height:22px}
 .tm-chat .tm-room{padding:13px 18px;border-radius:0;border-bottom:1px solid #e9eff7}
 .tm-chat .tm-dialog{flex:1}
 .tm-welcome{display:flex;flex-direction:column;align-items:center;text-align:center;margin:auto;padding:24px}
@@ -129,7 +134,8 @@
     background:linear-gradient(116deg,transparent 53%,#ffffff0d 53% 74%,transparent 74%),radial-gradient(circle at top right,#588bdf,transparent 56%),linear-gradient(115deg,#102854,#204da8)}
   .tm-title h1{font-size:23px}
   .tm-title small{font-size:12px;color:#e4edff}
-  .tm-title .tm-icon,.tm-title .tm-primary{background:#ffffff21;box-shadow:inset 0 1px 0 #ffffff33;color:#fff;width:44px;flex:none}
+  .tm-title .tm-icon,.tm-title .tm-primary{background:#102c6399;box-shadow:inset 0 1px 0 #ffffff33;color:#fff;width:44px;flex:none;padding:0}
+  .tm-title :is(.tm-icon,.tm-primary):hover{background:#102c63cc}
   .tm-columns{display:block;margin:0 10px}
   .tm-panel{padding:12px;border-radius:18px}
   .tm-tools select{flex:1}
