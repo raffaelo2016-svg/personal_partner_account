@@ -50,6 +50,7 @@ EXPORT_ROW_LIMIT = 50_000
 STATUS_LABELS_RU = STATUS_LABELS
 
 TYPE_LABELS_RU = {"before_court": "До суда", "in_court": "В суде"}
+PREPARATION_MODE_LABELS_RU = {"uritech": "Готовит ЮРИТЕХ", "partner": "Готовит партнёр"}
 
 
 def _fmt_date(value) -> str:
@@ -67,6 +68,7 @@ def _export_row(index: int, c, *, can_verify: bool) -> list[object]:
         c.phone or "",
         c.email or "",
         TYPE_LABELS_RU.get(c.type, c.type),
+        PREPARATION_MODE_LABELS_RU.get(c.document_preparation_mode, "") if c.type == "before_court" else "",
         STATUS_LABELS_RU.get(c.status, c.status),
         c.partner_name or "",
         c.region or "",
@@ -100,6 +102,7 @@ def _export_row(index: int, c, *, can_verify: bool) -> list[object]:
 async def list_all_clients(
     search: str | None = Query(None, max_length=100),  # noqa: B008
     type: str | None = Query(None),  # noqa: B008
+    document_preparation_mode: Literal["uritech", "partner"] | None = Query(None),  # noqa: B008
     status: str | None = Query(None),  # noqa: B008
     stage: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
@@ -118,6 +121,7 @@ async def list_all_clients(
         partner_id=partner_id,
         search=search,
         client_type=type,
+        document_preparation_mode=document_preparation_mode,
         status=status,
         stage=stage,
         # «active» — без завершённых, «completed» — только они, «all» — все.
@@ -142,6 +146,7 @@ async def list_all_clients(
 async def export_all_clients(  # noqa: PLR0913
     search: str | None = Query(None, max_length=100),  # noqa: B008
     type: str | None = Query(None),  # noqa: B008
+    document_preparation_mode: Literal["uritech", "partner"] | None = Query(None),  # noqa: B008
     status: str | None = Query(None),  # noqa: B008
     stage: str | None = Query(None),  # noqa: B008
     partner_id: str | None = Query(None),  # noqa: B008
@@ -160,6 +165,7 @@ async def export_all_clients(  # noqa: PLR0913
         partner_id=partner_id,
         search=search,
         client_type=type,
+        document_preparation_mode=document_preparation_mode,
         status=status,
         stage=stage,
         category=category,
@@ -195,6 +201,8 @@ async def export_all_clients(  # noqa: PLR0913
         summary_rows.append(["Фильтр: партнёр", partner_id])
     if status:
         summary_rows.append(["Фильтр: статус", STATUS_LABELS_RU.get(status, status)])
+    if document_preparation_mode:
+        summary_rows.append(["Фильтр: кто готовит в суд", PREPARATION_MODE_LABELS_RU[document_preparation_mode]])
     if verification:
         summary_rows.append(["Фильтр: проверка", "Проверенные" if verification == "checked" else "Не проверенные"])
     if arbitration_manager_id:
@@ -215,6 +223,7 @@ async def export_all_clients(  # noqa: PLR0913
         ("Телефон", 16),
         ("Email", 24),
         ("Тип", 12),
+        ("Кто готовит в суд", 22),
         ("Статус", 30),
         ("Партнёр", 28),
         ("Регион", 26),
@@ -265,6 +274,7 @@ async def export_all_clients(  # noqa: PLR0913
             "total": total,
             "filters": {
                 "search": bool(search),
+                "document_preparation_mode": document_preparation_mode,
                 "status": status,
                 "partner_id": partner_id,
                 "type": type,

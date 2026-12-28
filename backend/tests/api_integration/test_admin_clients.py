@@ -1,6 +1,8 @@
 """Admin clients: get, update, фильтрация."""
 
 import uuid
+import zipfile
+from io import BytesIO
 
 from httpx import AsyncClient
 from sqlalchemy import update
@@ -249,3 +251,103 @@ class TestAdminClientCategoryFilter:
             headers=auth(admin_token),
         )
         assert resp.status_code == 422
+
+
+class TestAdminClientPreparationFilter:
+    """Фильтр «Кто готовит в суд»: только дела до суда и выбранный ответственный."""
+
+    PREFIX = "Подготовка:"
+
+    async def _create(
+        self,
+        client: AsyncClient,
+        partner_token: str,
+        *,
+        name: str,
+        mode: str | None = None,
+        client_type: str = "before_court",
+    ) -> dict:
+        payload = {"type": client_type, "full_name": f"{self.PREFIX} {name}"}
+        if mode is not None:
+            payload["document_preparation_mode"] = mode
+        response = await client.post("/api/v1/clients", json=payload, headers=auth(partner_token))
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    async def test_filters_only_before_court_clients_by_preparation_owner(
+        self,
+        client: AsyncClient,
+        admin_token,
+        partner_token,
+    ):
+        uritech = await self._create(client, partner_token, name="Юритех", mode="uritech")
+        partner = await self._create(client, partner_token, name="Партнёр", mode="partner")
+        default_uritech = await self._create(client, partner_token, name="По умолчанию")
+        in_court = await self._create(
+            client,
+            partner_token,
+            name="В суде",
+            mode="uritech",
+            client_type="in_court",
+        )
+
+        uritech_response = await client.get(
+            "/api/v1/admin/clients",
+            params={"search": self.PREFIX, "document_preparation_mode": "uritech"},
+            headers=auth(admin_token),
+        )
+        assert uritech_response.status_code == 200
+        uritech_ids = {item["id"] for item in uritech_response.json()["items"]}
+        assert uritech_ids == {uritech["id"], default_uritech["id"]}
+        assert partner["id"] not in uritech_ids
+        assert in_court["id"] not in uritech_ids
+
+        partner_response = await client.get(
+            "/api/v1/admin/clients",
+            params={"search": self.PREFIX, "document_preparation_mode": "partner"},
+            headers=auth(admin_token),
+        )
+        assert partner_response.status_code == 200
+        assert {item["id"] for item in partner_response.json()["items"]} == {partner["id"]}
+
+    async def test_unknown_preparation_mode_is_rejected(self, client: AsyncClient, admin_token):
+        response = await client.get(
+            "/api/v1/admin/clients",
+            params={"document_preparation_mode": "lawyer"},
+            headers=auth(admin_token),
+        )
+        assert response.status_code == 422
+
+    async def test_export_respects_preparation_filter_and_shows_responsible(
+        self,
+        client: AsyncClient,
+        admin_token,
+        partner_token,
+    ):
+        await self._create(client, partner_token, name="Юритех для Excel", mode="uritech")
+        await self._create(client, partner_token, name="Партнёр для Excel", mode="partner")
+        await self._create(
+            client,
+            partner_token,
+            name="Суд для Excel",
+            mode="uritech",
+            client_type="in_court",
+        )
+
+        response = await client.get(
+            "/api/v1/admin/clients/export",
+            params={"search": self.PREFIX, "document_preparation_mode": "uritech"},
+            headers=auth(admin_token),
+        )
+        assert response.status_code == 200
+        with zipfile.ZipFile(BytesIO(response.content)) as archive:
+            xml = "".join(
+                archive.read(name).decode("utf-8", "ignore") for name in archive.namelist() if name.endswith(".xml")
+            )
+
+        assert "Кто готовит в суд" in xml
+        assert "Готовит ЮРИТЕХ" in xml
+        assert "Юритех для Excel" in xml
+        assert "Партнёр для Excel" not in xml
+        assert "Суд для Excel" not in xml
+        assert "Фильтр: кто готовит в суд" in xml

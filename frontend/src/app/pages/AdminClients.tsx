@@ -23,7 +23,7 @@ import {
   useClientVerificationSummary,
   useSetClientVerification,
 } from '../hooks/useClientVerifications';
-import { exportAdminClients } from '../api/clients';
+import { exportAdminClients, type DocumentPreparationMode } from '../api/clients';
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver';
 import CustomSelect, { type SelectOptionGroup, type SelectTone } from '../components/ui/CustomSelect';
 import { formatDateShort } from '@/app/utils/formatDate';
@@ -48,11 +48,18 @@ const STAGE_FILTER_PREFIX = 'stage:';
 // Область списка: по умолчанию «Без завершённых», чтобы в работе было видно
 // только текущие дела.
 type ClientScope = 'active' | 'all' | 'completed';
+type PreparationFilter = 'all' | DocumentPreparationMode;
 
 const SCOPE_OPTIONS: { value: ClientScope; label: string }[] = [
   { value: 'active', label: 'Без завершённых' },
   { value: 'all', label: 'Все клиенты' },
   { value: 'completed', label: 'Завершённые' },
+];
+
+const PREPARATION_OPTIONS: { value: PreparationFilter; label: string }[] = [
+  { value: 'all', label: 'Все' },
+  { value: 'uritech', label: 'Готовит ЮРИТЕХ' },
+  { value: 'partner', label: 'Готовит партнёр' },
 ];
 
 // Цвета этапов те же, что у чипов в таблице, чтобы фильтр читался знакомо.
@@ -71,6 +78,7 @@ export default function AdminClients() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [filterPreparation, setFilterPreparation] = useState<PreparationFilter>('all');
   const [filterManager, setFilterManager] = useState<string>('all');
   const [showFilters, setShowFilters] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -107,6 +115,7 @@ export default function AdminClients() {
     partner_id: partnerIdParam,
     category: categoryFilter,
     verification: verificationParam || undefined,
+    document_preparation_mode: filterPreparation !== 'all' ? filterPreparation : undefined,
     arbitration_manager_id: filterManager !== 'all' ? filterManager : undefined,
   };
 
@@ -116,6 +125,7 @@ export default function AdminClients() {
     stage: selectedStage,
     partner_id: partnerIdParam,
     category: categoryFilter,
+    document_preparation_mode: filterPreparation !== 'all' ? filterPreparation : undefined,
   };
 
   const applyScope = (value: ClientScope) => {
@@ -126,8 +136,9 @@ export default function AdminClients() {
   };
 
   const selectScope = (value: ClientScope) => {
-    // Режим меняет выборку целиком, поэтому прежний статус сбрасываем.
+    // Режим меняет выборку целиком, поэтому прежние статус и подготовку сбрасываем.
     setFilterStatus('all');
+    setFilterPreparation('all');
     applyScope(value);
   };
 
@@ -140,6 +151,12 @@ export default function AdminClients() {
     // Не даём фильтру статуса конфликтовать с режимом списка.
     if (stage === 'completed' && scope === 'active') applyScope('completed');
     if (stage !== 'completed' && scope === 'completed') applyScope('active');
+  };
+
+  const selectPreparation = (value: PreparationFilter) => {
+    setFilterPreparation(value);
+    // Подготовка идёт только до суда, поэтому завершённые дела сбрасываем.
+    if (value !== 'all' && scope === 'completed') applyScope('active');
   };
   const { data: verificationSummary } = useClientVerificationSummary(summaryFilters, {
     enabled: canVerify,
@@ -193,6 +210,7 @@ export default function AdminClients() {
         stage: selectedStage,
         partner_id: partnerIdParam,
         category: categoryFilter,
+        document_preparation_mode: filterPreparation !== 'all' ? filterPreparation : undefined,
         arbitration_manager_id: filterManager !== 'all' ? filterManager : undefined,
       });
       const url = URL.createObjectURL(blob);
@@ -235,7 +253,7 @@ export default function AdminClients() {
   const fmtDate = (dateStr: string) => formatDateShort(dateStr, tz);
 
   const activeFiltersCount =
-    [filterStatus, filterManager].filter((f) => f !== 'all').length +
+    [filterStatus, filterPreparation, filterManager].filter((f) => f !== 'all').length +
     (partnerIdParam ? 1 : 0) +
     (verificationParam ? 1 : 0);
   const partnerNameFromClients = partnerIdParam ? clients.find(c => c.partner_id === partnerIdParam)?.partner_name : undefined;
@@ -314,13 +332,24 @@ export default function AdminClients() {
         
         {showFilters && (
           <div className="px-4 pb-4 border-t border-gray-200">
-            <div className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1">Статус</label>
                 <CustomSelect
                   value={filterStatus}
                   onChange={selectStatus}
                   groups={statusFilterGroups}
+                />
+              </div>
+              <div>
+                <label htmlFor="preparation-filter" className="block text-xs font-medium text-gray-700 mb-1">
+                  Кто готовит в суд
+                </label>
+                <CustomSelect
+                  id="preparation-filter"
+                  value={filterPreparation}
+                  onChange={(value) => selectPreparation(value as PreparationFilter)}
+                  options={PREPARATION_OPTIONS}
                 />
               </div>
               <div>
@@ -351,6 +380,7 @@ export default function AdminClients() {
                     next.delete('category');
                     setSearchParams(next, { replace: true });
                     setFilterStatus('all');
+                    setFilterPreparation('all');
                     setFilterManager('all');
                     setSearchQuery('');
                   }}

@@ -106,6 +106,7 @@ def _apply_client_filters(
     partner_id: str | None = None,
     search: str | None = None,
     client_type: str | None = None,
+    document_preparation_mode: str | None = None,
     status: str | None = None,
     stage: str | None = None,
     category: str | None = None,
@@ -135,6 +136,14 @@ def _apply_client_filters(
             query = query.where(Client.arbitration_manager_id == manager_uuid)
     if client_type:
         query = query.where(Client.type == client_type)
+    if document_preparation_mode:
+        # «Кто готовит в суд» относится только к делам до суда. После подачи
+        # признак остаётся в карточке, но подготовка уже завершена, поэтому
+        # такие клиенты в выборку не попадают.
+        query = query.where(
+            Client.type == "before_court",
+            Client.document_preparation_mode == document_preparation_mode,
+        )
     if status:
         query = query.where(Client.status == status)
     if stage:
@@ -221,6 +230,7 @@ async def list_clients(
     partner_id: str | None = None,
     search: str | None = None,
     client_type: str | None = None,
+    document_preparation_mode: str | None = None,
     status: str | None = None,
     stage: str | None = None,
     category: str | None = None,
@@ -236,6 +246,7 @@ async def list_clients(
         partner_id=partner_id,
         search=search,
         client_type=client_type,
+        document_preparation_mode=document_preparation_mode,
         status=status,
         stage=stage,
         category=category,
@@ -259,6 +270,7 @@ async def get_verification_summary(
     partner_id: str | None = None,
     search: str | None = None,
     client_type: str | None = None,
+    document_preparation_mode: str | None = None,
     status: str | None = None,
     stage: str | None = None,
     category: str | None = None,
@@ -269,6 +281,7 @@ async def get_verification_summary(
         partner_id=partner_id,
         search=search,
         client_type=client_type,
+        document_preparation_mode=document_preparation_mode,
         status=status,
         stage=stage,
         category=category,
