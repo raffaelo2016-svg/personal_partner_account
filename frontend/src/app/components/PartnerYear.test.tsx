@@ -26,6 +26,24 @@ describe('Итоги партнёра', () => {
     expect(screen.getByText(/Дорогие партнёры/)).toBeVisible();
     expect(screen.queryByText(/взяться за первое дело/)).toBeNull();
   });
+  it('обращается к команде компании в баннере и итогах', () => {
+    const company = 'ООО «ЮРИТЕХ»';
+    const first = show({...active, company});
+    const title = 'Команда ООО «ЮРИТЕХ», спасибо за доверие!';
+    expect(screen.getByRole('heading')).toHaveTextContent(title);
+    expect(screen.getByText(/Желаем вам счастливого Нового года!/)).toBeVisible();
+    fireEvent.click(screen.getByText('Посмотреть итоги'));
+    expect(screen.getByRole('dialog')).toHaveTextContent(title);
+    first.unmount();
+    show({...empty, company});
+    expect(screen.getByRole('heading')).toHaveTextContent('Команда ООО «ЮРИТЕХ», спасибо, что вы с нами!');
+    expect(screen.getByRole('link', {name:'Написать в чат'})).toBeVisible();
+    expect(screen.queryByText('Посмотреть итоги')).toBeNull();
+  });
+  it('сохраняет персональное обращение по имени', () => {
+    show(active);
+    expect(screen.getByRole('heading')).toHaveTextContent('Людмила, спасибо за доверие!');
+  });
   it('открывает только ненулевые показатели и персональную историю', () => {
     show(active);
     fireEvent.click(screen.getByText('Посмотреть итоги'));

@@ -12,6 +12,7 @@ import './PartnerYear.css';
 export interface YearData {
   user_id: string;
   name: string | null;
+  company?: string | null;
   today: string;
   has_history: boolean;
   transfers: number;
@@ -87,8 +88,11 @@ export function YearCard({data: d, news = false}: { data: YearData; news?: boole
   if (d.today < '2026-12-30' || d.today >= '2027-02-01' ||
       (news ? !review : hidden || d.today >= '2027-01-16')) return null;
   const holiday = before ? 'С наступающим 2027 годом!' : 'С Новым 2027 годом!';
-  const who = d.name ?? 'Дорогие партнёры';
-  const title = who + (review ? ', спасибо за доверие!' : ', спасибо, что вы с нами!');
+  const thanks = review ? 'спасибо за доверие!' : 'спасибо, что вы с нами!';
+  const title = d.company
+    ? <>Команда {d.company}, <br />{thanks}</>
+    : (d.name ?? 'Дорогие партнёры') + ', ' + thanks;
+  const wishes = d.company ? 'Желаем вам счастливого Нового года!' : 'Желаем вам и вашей команде счастливого Нового года!';
   const message = review
     ? (d.transfers ? 'В 2026 году вы передали нам ' + d.transfers + ' ' + form(d.transfers, clients) + '.' : 'Спасибо, что доверяете нам сопровождение ваших клиентов.')
     : (d.has_history ? 'Мы ценим наше сотрудничество и будем рады продолжить совместную работу в 2027 году.'
@@ -102,7 +106,7 @@ export function YearCard({data: d, news = false}: { data: YearData; news?: boole
           <div className="py26-copy">
             <div className="py26-tag">{holiday}</div>
             <h2>{title}</h2>
-            <p>{message} {review && 'Желаем вам и вашей команде счастливого Нового года!'}</p>
+            <p>{message} {review && <>{d.company && <br />}{wishes}</>}</p>
             {review ? <DialogTrigger className="py26-cta">Посмотреть итоги <ArrowRight size={18}/></DialogTrigger> :
               <Link className="py26-cta" to="/dashboard/chat">Написать в чат <ArrowRight size={18}/></Link>}
           </div>
@@ -124,7 +128,7 @@ export function YearCard({data: d, news = false}: { data: YearData; news?: boole
           </div>)}
         </div>
         <DialogDescription className="py26-story">{story(d)}</DialogDescription>
-        <p>Желаем вам и вашей команде удачи в новом году и больше времени для близких!</p>
+        <p>Желаем вам{!d.company && ' и вашей команде'} удачи в новом году и больше времени для близких!</p>
         {before && <small>Предварительные итоги на {d.today.slice(-2)} декабря 2026 года</small>}
         <footer><b>Команда ЮРИТЕХ®</b><DialogClose className="py26-cta">Вернуться в кабинет</DialogClose></footer>
       </div>
