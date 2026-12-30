@@ -1,3 +1,4 @@
+import PartnerYear from "../components/PartnerYear";
 import { Users, UserCheck, Clock, TrendingUp, AlertCircle, CheckSquare, BarChart3, AlertTriangle, CreditCard, Newspaper, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -84,6 +85,7 @@ export default function Dashboard() {
         </p>
       </div>
 
+      <PartnerYear />
       <SroDetailsCard />
 
       <section className="flex flex-wrap items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3" aria-labelledby="news-announcement-title">
