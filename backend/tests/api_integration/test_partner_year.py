@@ -7,7 +7,7 @@ from app.models.client import Client
 from app.models.client_status_log import ClientStatusLog
 from app.models.partner import Partner
 from app.services import check_partner_year
-from app.services.partner_year import greeting_name, partner_year
+from app.services.partner_year import greeting_name, partner_year, recipient
 from tests.api_integration.conftest import auth
 from tests.conftest import async_session_test
 
@@ -48,9 +48,6 @@ async def test_personal_results(client, db_session, partner, partner2, partner_t
             )
         )
     await db_session.commit()
-    if db_session.get_bind().dialect.name == "postgresql":
-        with patch.object(check_partner_year, "async_session", async_session_test):
-            await check_partner_year.main(date(2027, 1, 1))
     path = "/api/v1/dashboard/year-2026"
     with patch("app.api.dashboard.moscow_today", return_value=date(2027, 1, 1)):
         response = await client.get(path, headers=auth(partner_token))
@@ -60,6 +57,7 @@ async def test_personal_results(client, db_session, partner, partner2, partner_t
             "user_id": str(partner.user_id),
             "today": "2027-01-01",
             "name": "Николай",
+            "company": None,
             "has_history": True,
             "transfers": 3,
             "regions": 2,
@@ -72,9 +70,33 @@ async def test_personal_results(client, db_session, partner, partner2, partner_t
         empty = (await client.get(path, params={"partner_id": str(partner.id)}, headers=auth(partner_token2))).json()
         assert empty["name"] == "Анна" and not empty["has_history"]
         assert empty["transfers"] == empty["started"] == empty["finished"] == 0
+        await db_session.execute(
+            update(Partner).where(Partner.id == partner2.id).values(company_name='ООО "ЮРИТЕХ"', partner_type="legal")
+        )
+        await db_session.commit()
+        org = (await client.get(path, headers=auth(partner_token2))).json()
+        assert org["name"] is None and org["company"] == "ООО «ЮРИТЕХ»"
+        assert org["transfers"] == 0
+        assert (await client.get(path, headers=auth(partner_token))).json() == response.json()
         assert (await client.get(path, headers=auth(admin_token))).status_code == 403
         assert (await client.get(path)).status_code in (401, 403)
+    if db_session.get_bind().dialect.name == "postgresql":
+        with patch.object(check_partner_year, "async_session", async_session_test):
+            await check_partner_year.main(date(2027, 1, 1))
     assert await partner_year(db_session, partner.user_id, date(2026, 12, 29)) is None
     assert await partner_year(db_session, partner.user_id, date(2027, 2, 1)) is None
     assert greeting_name("ООО Право") is None
     assert greeting_name("Иванов И. И.") is None
+
+
+def test_partner_greeting():
+    for original in ('ООО "ЮРИТЕХ"', "ООО «ЮРИТЕХ»", "ООО ЮРИТЕХ", 'Общество с ограниченной ответственностью "ЮРИТЕХ"'):
+        assert recipient("individual", original, original, None, None) == (None, "ООО «ЮРИТЕХ»")
+        assert recipient("legal", original, "Иванов Иван Иванович", None, None) == (None, "ООО «ЮРИТЕХ»")
+    assert recipient("legal", "—", "", "АО Маяк", None) == (None, "АО «Маяк»")
+    assert recipient("company", "—", "", None, 'ООО "Маяк"') == (None, "ООО «Маяк»")
+    assert recipient("entrepreneur", "ИП Иванов Максим", "—", None, None) == ("Максим", None)
+    assert recipient("individual", "Бюро права", "Бюро права", None, None) == (None, "«Бюро права»")
+    assert recipient("individual", "Соколова Анна", "Соколова Анна", None, None) == ("Анна", None)
+    for value in ("Курск", "Без партнера", "Челябинск", "—", "Иванов И. И.", "test@example.org", "123456789"):
+        assert recipient("individual", value, value, None, None) == (None, None)
