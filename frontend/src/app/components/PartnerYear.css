@@ -1,0 +1,65 @@
+.py26-wrap { container-type:inline-size }
+.py26-banner,.py26-head {
+  --sky:#041e50; --ice:#94d4ff;
+  position:relative; isolation:isolate; overflow:hidden;
+  color:white; background:linear-gradient(115deg,#00153e,var(--sky) 55%);
+}
+.py26-light { --sky:#d8ebff; --ice:#1057cd; color:#071e51; background:linear-gradient(140deg,#edf7ff,var(--sky) 61%) }
+.py26-banner { border-radius:22px; box-shadow:inset 0 0 0 1px #5894c529; display:flex; align-items:center; min-height:clamp(270px,31cqw,390px) }
+.py26-copy { padding:clamp(24px,4cqw,58px); width:64%; padding-right:0; text-wrap:pretty }
+.py26-tag { line-height:1.35; color:var(--ice); text-transform:uppercase; font-weight:700; letter-spacing:.045em; font-size:clamp(12px,1.4cqw,17px) }
+.py26-banner h2,.py26-head h2 { margin:.45em 0; font-size:clamp(24px,3.3cqw,44px); line-height:1.12; font-weight:730; letter-spacing:-.035em; text-wrap:balance; overflow-wrap:anywhere }
+.py26-banner p { max-width:36em; font-size:clamp(15px,1.67cqw,22px); line-height:1.45; font-weight:500 }
+.py26-art { position:absolute; z-index:-1; right:0; height:100%; width:53%; top:0; overflow:hidden;
+  mask-image:linear-gradient(to right,transparent 0%,black 32%); pointer-events:none }
+.py26-art img { width:100%; height:100%; object-fit:cover; object-position:59% 50% }
+.py26-flakes,.py26-gold { position:absolute; inset:0; clip-path:ellipse(28% 41% at 60% 43%) }
+.py26-flakes { background-image:radial-gradient(circle,#fff 1px,transparent 2px),radial-gradient(circle,#fff9 1px,transparent 1.8px);
+  background-size:49px 79px,71px 97px; animation:py26-snow 7s linear infinite }
+.py26-gold { background:radial-gradient(ellipse at 58% 52%,#ffcb6355,transparent 27%); mix-blend-mode:screen; animation:py26-light 3s ease-in-out infinite alternate }
+@keyframes py26-snow { to { background-position:49px 158px,-71px 97px } }
+@keyframes py26-light { from { opacity:.08 } to { opacity:.8 } }
+@media (prefers-reduced-motion:no-preference) {
+  .py26-banner .py26-art { transition:transform .8s ease }
+  .py26-banner:hover .py26-art { transform:scale(1.025) rotate(1deg) }
+}
+@media (prefers-reduced-motion:reduce) { .py26-art span { animation:none } }
+.py26-cta,.py26-news,.py26-hide { display:inline-flex; align-items:center; justify-content:center; cursor:pointer; gap:10px; font-weight:650; border-radius:99px }
+.py26-cta { margin-top:1.25em; padding:13px 24px; font-size:clamp(15px,1.5cqw,18px); color:#081e49; background:white; box-shadow:0 3px 14px #0025651c }
+.py26-light .py26-cta,.py26-body .py26-cta { background:#1358e8; color:white }
+.py26-hide { position:absolute; top:12px; right:12px; width:36px; height:36px; color:white; background:#06235488 }
+.py26-light .py26-hide { background:#ffffffd9; color:#0c306a }
+.py26-cta:hover,.py26-hide:hover,.py26-news:hover { filter:brightness(.94) }
+.py26-news { color:#164bb6; background:#e7f3ff; padding:13px 20px }
+.py26-modal[data-slot] { padding:0; gap:0; max-width:min(870px,94vw); max-height:90dvh; overflow:auto; border:0; border-radius:24px; background:white; color:#0c214a; display:block; container-type:inline-size }
+.py26-modal > button:last-child { color:white; background:#102e61bb; padding:9px; border-radius:50%; opacity:1 }
+.py26-head { padding:36px 32px; min-height:160px; display:grid; align-content:center }
+.py26-head h2 { max-width:68%; margin-bottom:0; font-size:clamp(24px,4cqw,36px) }
+.py26-head .py26-art { width:38% }
+.py26-body { padding:clamp(18px,4cqw,36px); font-size:clamp(16px,2.2cqw,19px); line-height:1.48 }
+.py26-body p,.py26-body .py26-story { margin-top:16px; font-size:inherit; line-height:inherit; color:inherit }
+.py26-items { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:12px }
+.py26-items>div { border-radius:17px; padding:20px; background:linear-gradient(135deg,#eff7ff,#d9ebff); font-size:16px; font-weight:600 }
+.py26-items strong { display:block; font-size:clamp(38px,7cqw,62px); letter-spacing:-.045em; line-height:1.1; margin-bottom:6px }
+.py26-items svg { float:right; color:#447ee1; width:36px; height:36px; stroke-width:1.5 }
+.py26-body small { display:block; margin-top:12px; color:#53627a }
+.py26-body footer { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; margin-top:22px; gap:12px; font-size:16px }
+.py26-body .py26-cta { margin:0 }
+@container (max-width:740px) {
+  .py26-banner { display:block }
+  .py26-copy { width:100%; padding:22px 20px 26px }
+  .py26-banner .py26-art { width:100%; height:clamp(140px,51cqw,220px); position:relative; mask-image:linear-gradient(black 82%,transparent) }
+  .py26-banner .py26-art img { object-fit:contain; mask-image:linear-gradient(to right,transparent,black 25%,black 85%,transparent); object-position:42% }
+  .py26-banner .py26-flakes { clip-path:ellipse(20% 40% at 54% 44%) }
+  .py26-banner .py26-cta { width:100%; padding-inline:10px }
+}
+@container (max-width:600px) {
+  .py26-items { grid-auto-flow:row; grid-template-columns:1fr; gap:7px }
+  .py26-items>div { display:flex; align-items:center; gap:14px; padding:10px 14px; font-size:14px }
+  .py26-items strong { font-size:30px; margin:0 }
+  .py26-items svg { width:24px; height:24px; flex:none }
+  .py26-head { padding:22px 18px; min-height:134px }
+  .py26-head h2 { max-width:90%; text-shadow:0 1px 5px #061a40 }
+  .py26-head .py26-art { opacity:.45 }
+  .py26-body .py26-cta { width:100% }
+}

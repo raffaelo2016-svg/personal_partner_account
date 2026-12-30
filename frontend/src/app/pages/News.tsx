@@ -1,3 +1,4 @@
+import PartnerYear from "../components/PartnerYear";
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Newspaper, Pin } from 'lucide-react';
@@ -15,6 +16,7 @@ export default function News() {
         <h1 className="text-3xl font-semibold text-gray-900 flex items-center gap-3"><Newspaper className="w-8 h-8 text-blue-600" /> Новости</h1>
         <p className="text-gray-600 mt-2">Объявления, обновления и инструкции для партнёров ЮРИТЕХ</p>
       </div>
+      <PartnerYear news />
       {isLoading && <p className="text-gray-500">Загружаем новости…</p>}
       {isError && <p role="alert" className="text-red-600">Не удалось загрузить новости. Попробуйте обновить страницу.</p>}
       {data?.items.length === 0 && <div className="bg-white border border-gray-200 rounded-2xl p-10 text-center text-gray-500">Пока новостей нет.</div>}

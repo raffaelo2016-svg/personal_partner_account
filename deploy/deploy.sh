@@ -71,6 +71,11 @@ $COMPOSE run --rm backend alembic upgrade head
 docker ps -a --filter "name=personal_partner_account-backend-run-" --format '{{.ID}}' \
   | xargs -r docker rm -f >/dev/null 2>&1 || true
 
+# Сверка в режиме чтения до переключения кабинета.
+if [[ $(date -u +%s) -ge 1798578000 && $(date -u +%s) -lt 1801429200 ]]; then
+  $COMPOSE run --rm --no-deps backend python -m app.services.check_partner_year
+fi
+
 echo "[5/6] Recreate backend + celery (новый образ из шага 1 подхватится автоматически)"
 # Без --force-recreate: после `compose build` digest образа поменялся,
 # и `up -d` сам пересоздаст контейнеры. --force-recreate здесь лишний и

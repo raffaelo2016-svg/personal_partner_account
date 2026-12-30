@@ -1,12 +1,14 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_user, require_role
+from app.core.time import moscow_today
 from app.database import get_db
 from app.models.client import Client
 from app.models.user import User
 from app.services.client_service import COMPLETED_STATUSES, _get_partner_id_for_user
+from app.services.partner_year import partner_year
 from app.services.task_service import get_task_stats, get_urgent_tasks
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -85,3 +87,13 @@ async def partner_dashboard(
         },
         "recent_clients": recent_clients,
     }
+
+
+@router.get("/year-2026")
+async def my_year(
+    response: Response,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    current_user: User = Depends(require_role("partner")),  # noqa: B008
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await partner_year(db, current_user.id, moscow_today())
