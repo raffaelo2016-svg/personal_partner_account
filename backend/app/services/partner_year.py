@@ -132,14 +132,96 @@ def greeting_name(value: str) -> str | None:
     return None
 
 
+LEGAL_FORM = re.compile(r'^(ООО|ПАО|ОАО|ЗАО|АО|АНО|СРО|НКО|ФГУП|МУП)(?=\s|["«“„]|$)', re.I)
+SOLE_TRADER = re.compile(r"^(?:ип|индивидуальный предприниматель)\s+", re.I)
+# В старых карточках встречаются как названия организаций в поле ФИО,
+# так и служебные записи с городом вместо адресата.
+NO_ADDRESSEE = REGIONS | {
+    "без партнера",
+    "без партнёра",
+    "не указан",
+    "нет",
+    "тест",
+    "компания",
+    "директор",
+    "не указано",
+    "частное лицо",
+    "физическое лицо",
+    "юрист",
+    "партнер",
+    "партнёр",
+    "курск",
+    "челябинск",
+}
+
+
+def company_label(value: str) -> str | None:
+    value = re.sub(r"^общество с ограниченной ответственностью\b", "ООО", value, flags=re.I)
+    match = LEGAL_FORM.match(value)
+    prefix = match[1].upper() if match else ""
+    body = value[len(prefix) :].strip()
+    body = body.translate(str.maketrans("«»„“”", '"' * 5))
+    body = body.strip('" ').replace('"', "").strip() if body.startswith('"') else re.sub(r'"([^"]+)"', r"«\1»", body)
+    if (
+        not re.search(r"[а-яёa-z]", body, re.I)
+        or body.casefold() in NO_ADDRESSEE
+        or re.search(r"@|://|\d{7}|[<>]", body)
+        or len(body) > 90
+    ):
+        return None
+    if prefix:
+        return f"{prefix} {body}" if "«" in body else f"{prefix} «{body}»"
+    return body if "«" in body else f"«{body}»"
+
+
+def recipient(
+    partner_type: str, company_name: str, director_name: str, short_name: str | None, full_legal_name: str | None
+) -> tuple[str | None, str | None]:
+    """Возвращаем только один адресат из реквизитов текущего кабинета."""
+    director = " ".join(director_name.split())
+    company = " ".join(company_name.split())
+    name = greeting_name(SOLE_TRADER.sub("", director))
+    if partner_type == "entrepreneur" or SOLE_TRADER.match(company):
+        return name or greeting_name(SOLE_TRADER.sub("", company)), None
+
+    for raw in (company, short_name, full_legal_name):
+        value = " ".join((raw or "").split())
+        if not value or value.casefold() in NO_ADDRESSEE or SOLE_TRADER.match(value):
+            continue
+        corporate = LEGAL_FORM.match(value) or value.casefold().startswith("общество с ограниченной ответственностью ")
+        if not corporate:
+            if greeting_name(value) or re.search(r"\b[А-ЯЁ]\.", value):
+                continue
+            # При импорте под типом individual сохранены и бренды.
+            legacy_brand = value == director and (
+                re.fullmatch(r"[А-ЯЁA-Z]{2,8}", value)
+                or re.search(r"\b(?:бюро|юрист|служба|центр|группа|агентство)\b|^юр\w+", value, re.I)
+                or (
+                    re.fullmatch(r"[А-ЯЁ][а-яё]{4,}", value)
+                    and not re.search(r"(ов|ев|ин|ова|ева|ина|ский|ская|енко|ян|дзе|ич)$", value)
+                )
+            )
+            if partner_type not in ("legal", "company") and not legacy_brand:
+                continue
+        if label := company_label(value):
+            return None, label
+    return name or greeting_name(company), None
+
+
 async def partner_year(db: AsyncSession, user_id: UUID, today: date) -> dict | None:
     if not START <= today < END:
         return None
     partner = (
         await db.execute(
-            select(Partner.id, Partner.director_name, Partner.created_at).where(
-                Partner.user_id == user_id, Partner.deleted_at.is_(None), Partner.status == "active"
-            )
+            select(
+                Partner.id,
+                Partner.director_name,
+                Partner.created_at,
+                Partner.partner_type,
+                Partner.company_name,
+                Partner.short_name,
+                Partner.full_legal_name,
+            ).where(Partner.user_id == user_id, Partner.deleted_at.is_(None), Partner.status == "active")
         )
     ).one_or_none()
     if partner is None or moscow_today(partner.created_at) >= NEW_YEAR:
@@ -172,9 +254,13 @@ async def partner_year(db: AsyncSession, user_id: UUID, today: date) -> dict | N
         bool(c.court_procedure_date and YEAR_START <= c.court_procedure_date <= min(today, date(2026, 12, 31)))
         for c in clients
     )
+    name, company = recipient(
+        partner.partner_type, partner.company_name, partner.director_name, partner.short_name, partner.full_legal_name
+    )
     return {
         "user_id": str(user_id),
-        "name": greeting_name(partner.director_name),
+        "name": name,
+        "company": company,
         "today": today,
         "has_history": bool(clients),
         "transfers": months.total(),
